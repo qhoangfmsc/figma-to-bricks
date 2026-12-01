@@ -12,13 +12,15 @@ import { buildTemplate } from '../write-bricks/render/index.mjs';
 import { stats } from '../read-figma/tree-md.mjs';
 import { mergeResponsive } from '../breakpoints/merge.mjs';
 import { matchTrees } from '../breakpoints/match.mjs';
-import { keepPhoneWrap, pinStackedBasis, keepPhoneColumns, fluidFill } from '../breakpoints/follow.mjs';
+import { keepPhoneColumns, fluidFill } from '../breakpoints/follow.mjs';
 import { carryComponents, carryPairs, carryGaps, writePlanNotes } from '../breakpoints/carry.mjs';
 import { carryPriceTables } from '../write-bricks/components/price-data.mjs';
 import { missingBoundTables } from '../write-bricks/components/price-table.mjs';
 import { carryCompareTables } from '../write-bricks/components/compare-data.mjs';
 import { boundTableGaps } from '../write-bricks/components/table-contract.mjs';
-import { fitAnvRemainder, fitFluid, fitSoloTemplate, holdMobileBand, useMobileOnTablet } from '../breakpoints/solo.mjs';
+import { holdMobileBand, useMobileOnTablet } from '../breakpoints/phone.mjs';
+import { fluidBetween } from '../breakpoints/fluid.mjs';
+import { fitIntent, stepOpenBreakpoints, summarize } from '../breakpoints/intent/index.mjs';
 import { bundleOpenPanes } from './template/tab-frames.mjs';
 import { measureNamed } from './template/measure-named.mjs';
 
@@ -74,6 +76,8 @@ export function buildStep(urlOrDir, { strict = false } = {}) {
   // Breakpoint variants (responsive.json): every variant frame is built with its own workspace (tree, decisions, assets) and merged in
   const responsive = ws.readJson('responsive.json', null);
   let phoneRow = new Map(); // Bricks id -> the width the phone frame drew that box at
+  let phoneWidth = null; // width of the pasted phone frame (the low end of the fluid line)
+  let phoneIds = []; // Bricks ids of the elements the phone frame drew
   const fontSources = [tree];
   const narrowing = (responsive?.variants ?? []).filter((v) => v.maxWidth != null);
   if (responsive?.variants?.length) {
@@ -106,10 +110,12 @@ export function buildStep(urlOrDir, { strict = false } = {}) {
       const variantTableGaps = boundTableGaps(b.template.content, carried);
       if (variantTableGaps.length) throw new Error(variantTableGaps.map((line) => `${v.key} ${line}`).join('\n'));
       for (const w of b.warnings) warnings.push({ ...w, msg: `[${v.key}] ${w.msg}` });
-      return { key: v.key, maxWidth: v.maxWidth, minWidth: v.minWidth, aliases: v.aliases ?? {}, tree: vtree, template: b.template, mapping: b.mapping, ws: vws, sig: signature(vws) };
+      return { key: v.key, maxWidth: v.maxWidth, minWidth: v.minWidth, aliases: v.aliases ?? {}, whole: v.whole === true, tree: vtree, template: b.template, mapping: b.mapping, ws: vws, sig: signature(vws) };
     });
     const merged = mergeResponsive({ base: { tree, template, mapping, sig: signature(ws) }, variants });
     template = merged.template;
+    phoneWidth = variants.find((v) => v.key === 'mobile_portrait')?.tree?.box?.w ?? null;
+    phoneIds = Object.values(merged.mappings.mobile_portrait ?? {}).map((m) => m?.bricksId).filter(Boolean);
     phoneRow = new Map(Object.values(merged.mappings.mobile_portrait ?? {}).filter((m) => m?.bricksId && m.expect?.w).map((m) => [m.bricksId, m.expect.w]));
     for (const w of merged.warnings) warnings.push(w);
     for (const v of variants) ws.writeJson(`mapping.${v.key}.json`, merged.mappings[v.key]);
@@ -124,24 +130,29 @@ export function buildStep(urlOrDir, { strict = false } = {}) {
     }
     console.log(`  responsive: ${variants.map((v) => `${v.key} (${v.minWidth != null ? `>=${v.minWidth}` : `<=${v.maxWidth}`}px, ${Object.keys(merged.mappings[v.key]).length} nodes)`).join(' · ')}`);
   }
-  // Every generate keeps undesigned widths inside the window. A pasted frame keeps the values it drew.
-  // The breakpoints with no frame get the same steps (padding, type, rows that no longer fit).
+  // Responsive (process/docs/INTENT-LAYOUT.md): a pasted frame keeps the values it drew; every container gets the one rule of its
+  // shape for the widths no frame drew; the overflow guard and the component contracts hold under the Figma frame width.
   const keep = narrowing.map((v) => v.key);
   const coveredUntil = narrowing.reduce((max, v) => Math.max(max, v.maxWidth ?? 0), 0);
-  fitSoloTemplate(template, { keep });
-  fitFluid(template, { frameWidth: template.popup?.width ?? tree.box?.w, coveredUntil, keep });
-  // A pasted phone frame holds until 768. The open 479–767 band is not a third layout.
+  // The drawn frames are copied to the bands they own, then the shape rules fill the rest.
   holdMobileBand(template, { keep });
-  // A pasted frame already supplied this breakpoint. What is still wider than an undesigned screen
-  // becomes 100%, capped at the px Figma drew, so 320 / 767 / 991 do not scroll sideways.
-  fitAnvRemainder(template, { keep });
-  // No tablet frame: 768–991 uses the mobile frame, not the desktop step-down.
   useMobileOnTablet(template, { keep });
-  // Two cases beside the default stacking: a row the phone drew as a wrapping row stays so, and a stacked child sized by flex-basis gets its width.
-  keepPhoneWrap(template, { keep });
-  pinStackedBasis(template);
+  const drawn = keep.includes('mobile_portrait') && !keep.includes('tablet_portrait') ? Math.max(coveredUntil, 991) : coveredUntil;
+  const phoneWs = (responsive?.variants ?? []).find((v) => v.key === 'mobile_portrait');
+  const phoneFrameWidth = phoneWs ? resolveWorkspace(join(dirname(ws.dir), phoneWs.workspace)).readJson('tree.json', {}).box?.w ?? null : null;
+  const phoneDrawn = keep.includes('mobile_portrait') ? new Set(phoneIds) : null;
+  stepOpenBreakpoints(template, { keep, drawn: phoneDrawn });
+  const { kinds } = fitIntent(template, { frameWidth: template.popup?.width ?? tree.box?.w, coveredUntil: drawn, keep, drawn: phoneDrawn, phoneWidth: phoneFrameWidth, anchors: new Map(Object.values(mapping).filter((m) => m?.bricksId && m.expect?.x != null && m.expect?.w != null).map((m) => [m.bricksId, { x: m.expect.x, w: m.expect.w, h: m.expect.h }])), safe: Object.fromEntries(Object.entries(ws.readJson('intent.safe.json', { containers: {} }).containers).map(([id, v]) => [id, v?.upTo ?? null])) });
+  // The two frames are exact at their own width; the numbers between them run on a line from one to the other (breakpoints/fluid.mjs).
+  // Only a two-frame template (desktop + phone): a pasted tablet or landscape frame draws its own numbers.
+  if (phoneWidth && keep.includes('mobile_portrait') && !keep.includes('tablet_portrait') && !keep.includes('mobile_landscape')) {
+    const { changed } = fluidBetween(template, { phoneWidth, desktopWidth: Math.min(1440, Math.floor(template.popup?.width ?? tree.box?.w ?? 1440)) });
+    console.log(`  fluid values: ${changed} element(s) between ${phoneWidth}px and the desktop width`);
+  }
   keepPhoneColumns(template, { keep, phoneRow });
-  fluidFill(template); // last: every step above reads the px basis as the drawn size
+  fluidFill(template); // last: FILL becomes basis 0
+  ws.writeJson('intent.json', { engine: 'intent', drawnUntil: drawn, counts: summarize(kinds), kinds });
+  console.log(`  intent layout: ${Object.entries(summarize(kinds)).map(([k, n]) => `${k} ${n}`).join(' · ')}`);
   ws.writeJson('bricks.json', template);
   ws.writeJson('mapping.json', mapping);
   ws.writeJson('warnings.json', warnings);

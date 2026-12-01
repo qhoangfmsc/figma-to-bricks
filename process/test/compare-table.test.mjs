@@ -5,7 +5,9 @@ import { normalizeRoot } from '../modules/read-figma/normalize.mjs';
 import { buildTemplate } from '../modules/write-bricks/render/index.mjs';
 import { parseCompareData, formatMoney, carryCompareTables } from '../modules/write-bricks/components/compare-data.mjs';
 import { compareFrames, BUY_BUTTON_FIELDS } from '../modules/write-bricks/components/compare-table.mjs';
-import { fitSoloTemplate } from '../modules/breakpoints/solo.mjs';
+import { fitIntent, stepOpenBreakpoints } from '../modules/breakpoints/intent/index.mjs';
+// The one responsive engine: step the open breakpoints, then the shape rules.
+const fitEngine = (template, { frameWidth = 1440, coveredUntil = 0, keep = [] } = {}) => { stepOpenBreakpoints(template, { keep }); return fitIntent(template, { frameWidth, coveredUntil, keep }); };
 import { missingBoundTables, priceFrames } from '../modules/write-bricks/components/price-table.mjs';
 import { choiceOf } from '../modules/missing-content/choices.mjs';
 import { applyAnswers } from '../modules/missing-content/index.mjs';
@@ -276,7 +278,7 @@ test('without a tablet frame the package row stays horizontal and slides', () =>
     unit: '/wk', button: 'Order', cycle: 'Year', group: 'Storage', rowA: 'Disk', rowB: 'Backup', more: 'Show rest',
   });
   const result = built(parsed.table, tree);
-  fitSoloTemplate(result.template);
+  fitEngine(result.template);
   const head = result.template.content.find((item) => item.id === result.mapping.head.bricksId);
   const col = result.template.content.find((item) => item.id === result.mapping.a.bricksId);
   const prev = result.template.content.find((item) => item.settings?._attributes?.some((attr) => attr.name === 'data-vnx-cmp-prev'));

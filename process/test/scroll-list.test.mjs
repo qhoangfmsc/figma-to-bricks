@@ -8,7 +8,9 @@ import { detectScrollLists } from '../modules/recognize-parts/rules/scroll.mjs';
 import { detectDividers } from '../modules/recognize-parts/rules/divider.mjs';
 import { detectProduction } from '../modules/recognize-parts/rules/production-widgets.mjs';
 import { buildTemplate } from '../modules/write-bricks/render/index.mjs';
-import { fitAnvRemainder, fitFluid, fitSoloTemplate } from '../modules/breakpoints/solo.mjs';
+import { fitIntent, stepOpenBreakpoints } from '../modules/breakpoints/intent/index.mjs';
+// The one responsive engine: step the open breakpoints, then the shape rules.
+const fitEngine = (template, { frameWidth = 1440, coveredUntil = 0, keep = [] } = {}) => { stepOpenBreakpoints(template, { keep }); return fitIntent(template, { frameWidth, coveredUntil, keep }); };
 import { detectStep } from '../modules/build-steps/03-detect.mjs';
 import { decide, writeDecisionReport } from '../modules/missing-content/decide/index.mjs';
 import { groupQuestions, GROUPS, keyOf, figmaLink } from '../modules/missing-content/index.mjs';
@@ -181,9 +183,8 @@ test('a thumb and a track drawn on a text frame scroll that text', () => {
   assert.equal(copy.settings._width, '100%');
   assert.equal(built.template.content.find((e) => e.label === 'thumb'), undefined);
   assert.equal(built.template.content.find((e) => e.label === 'track'), undefined);
-  fitSoloTemplate(built.template, { keep: ['mobile_portrait'] });
-  fitFluid(built.template, { frameWidth: 375, coveredUntil: 478, keep: ['mobile_portrait'] });
-  fitAnvRemainder(built.template, { keep: ['mobile_portrait'] });
+  fitEngine(built.template, { keep: ['mobile_portrait'] });
+  fitEngine(built.template, { frameWidth: 375, coveredUntil: 478, keep: ['mobile_portrait'] });
   const again = built.template.content.find((e) => e.label === '_content-text');
   assert.equal(again.settings._width, '100%');
   assert.equal(again.settings._overflow, 'auto');
@@ -283,7 +284,7 @@ test('a row inside a scroll frame is not stacked', () => {
       { id: 'c', parent: 'row', name: 'block', settings: { _width: '315px' } },
     ],
   };
-  fitFluid(template, { frameWidth: 1440 });
+  fitEngine(template, { frameWidth: 1440 });
   const row = template.content.find((e) => e.id === 'row').settings;
   assert.equal(row['_direction:tablet_portrait'], undefined);
   assert.doesNotMatch(row._cssCustom ?? '', /flex-direction:\s*column/);

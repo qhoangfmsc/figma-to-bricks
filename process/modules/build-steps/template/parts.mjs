@@ -4,7 +4,6 @@
 import { findNode, firstText } from '../../write-bricks/components/helpers.mjs';
 import { GROUPS, itemHeading, keyOf, figmaLink } from '../../missing-content/index.mjs';
 import { MISSING } from '../../missing-content/choices.mjs';
-import { unclaimedRepeats } from '../../recognize-parts/structure.mjs';
 import { PartKind, isKind, isSignal, isPaginationHint, SIGNAL_RULES } from '../../recognize-parts/kinds.mjs';
 
 const HINT = {
@@ -175,28 +174,6 @@ export function screenParts(tree, components, questions, fileKey) {
     parts.push({ kind, name, node: q.node, figma: figmaLink(fileKey, q.node), fields: [withTitle(fieldOf(q, fileKey), name, kind)] });
   }
   return parts;
-}
-
-export function planInventory(tree, components, fileKey = '') {
-  const link = (node) => (fileKey ? figmaLink(fileKey, node) : '');
-  const line = (c) => ({ node: c.node, label: `${KIND[c.component] || c.component} "${partName(tree, c)}"`, value: '' });
-  return {
-    found: (components ?? []).filter((c) => c.status === 'approved' && !isSignal(c.component)).map(line),
-    open: (components ?? []).filter((c) => c.status === 'proposed' && !isSignal(c.component) && !isPaginationHint(c)).map((c) => ({
-      ...line(c),
-      evidence: String(c.evidence ?? '').replace(/\s+/g, ' ').trim(),
-      figma: link(c.node),
-    })),
-    repeats: unclaimedRepeats(tree, components ?? []).map((r) => ({
-      node: r.node,
-      label: `${r.count} mục "${clip(r.item) || r.name}"${r.sample ? `, mẫu "${clip(r.sample)}"` : ''}`,
-      count: r.count,
-      item: clip(r.item) || r.name || '',
-      sample: r.sample ? clip(r.sample) : '',
-      figma: link(r.node),
-      value: '',
-    })),
-  };
 }
 
 function walkIds(node, out = []) {

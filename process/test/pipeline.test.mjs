@@ -577,10 +577,9 @@ test('rotation: absolute node is placed unrotated + matrix from relativeTransfor
 test('row child with a fixed width and cross-axis FILL keeps its width (no Bricks _alignSelf, which writes width:100%)', () => {
   const els = buildMini({ layoutMode: 'HORIZONTAL', children: [kid('w', { layoutSizingHorizontal: 'FIXED', layoutSizingVertical: 'FILL' })] });
   const w = els.find((e) => e.label === 'w').settings;
-  assert.equal(w._alignSelf, 'stretch');
+  assert.equal(w._alignSelf, undefined);
   assert.equal(w._width, '100px');
   assert.match(w._cssCustom, /align-self: stretch;/);
-  assert.match(w._cssCustom, /\.brxe-\w+\.brxe-\w+ \{ width: 100px; \}/);
 });
 
 test('fixed child wider than the parent content box overflows like in Figma (max-width none instead of 100%)', () => {

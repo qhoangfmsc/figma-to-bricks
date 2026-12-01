@@ -7,7 +7,7 @@
 // It stops only for a real blocker (no token, no node, citations the code cannot verify). The template is created on WP_URL. Never touches git.
 import { runLines } from './modules/common/spawn-lines.mjs';
 import { Progress, screenOf } from './modules/common/progress.mjs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileShelf, resolveWorkspace } from './modules/common/workspace.mjs';
 import { fetchStep } from './modules/build-steps/01-fetch.mjs';
 import { treeStep } from './modules/build-steps/02-tree.mjs';
@@ -107,7 +107,7 @@ async function prepareSection(sectionUrl, sectionId, { firstSection, bg, idx, ti
       progress.prepared(idx, v.key);
       progress.report(idx, v.key, 2);
       context.bg[v.key] = v.bg ?? bg;
-      variants.push({ key: v.key, id: v.id, width: v.width, workspace: ws.dir.split('/').pop(), maxWidth: v.maxWidth, aliases: {}, ws });
+      variants.push({ key: v.key, id: v.id, width: v.width, workspace: relative(dirname(base.dir), ws.dir), maxWidth: v.maxWidth, aliases: {}, ws });
     }
     if (variants.length) base.writeJson('responsive.json', { note: 'written by process/auto.mjs (breakpoint frames of the same section found in the Figma file)', variants: variants.map(({ ws, id, width, ...v }) => v) });
   }

@@ -300,7 +300,14 @@ function writePagination(settings, node, det, { root, readAsset, warn }) {
   else if (contains(node, det.params.pagination)) warn(info.pag ?? node, 'pagination sits inside the slider and is not a row of shapes: one dash per item, Bricks dot style');
 }
 
+// Responsive contract of this component (owner's decision 2026-11-27, process/docs/INTENT-LAYOUT.md). `match` finds the element by the class or
+// element name this component writes, never by a layer name. `rules` returns the declarations written under the Figma frame width.
+// ctx = { kids: (el) => children, holdsText: (el) => bool }.
+// the slide count is Splide's perPage (breakpoints/intent stepOpenBreakpoints); the slider itself may shrink
+const RESPONSIVE = [{ match: (e) => e.name === 'slider-nested', rules: (e) => [{ id: e.id, tag: 'cr', body: 'min-width: 0; max-width: 100%;' }] }];
+
 export default {
+  responsive: RESPONSIVE,
   id: PartKind.CAROUSEL,
   status: 'implemented',
   label: 'Carousel',

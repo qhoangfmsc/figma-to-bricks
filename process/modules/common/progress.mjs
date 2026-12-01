@@ -6,11 +6,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// The stages of the workflow, in order. A section / screen reports the stages it has finished ("xong giai đoạn 1,2,3").
-export const STAGES = [
-  'đọc Figma (fetch + tree)', 'detect + quyết định theo rule', 'export ảnh / svg', 'build template (ghép breakpoint)',
-  'đẩy lên WordPress (đặt tên template)', 'verify bằng Playwright', 'sửa lỗi (sau fix)', 'ghép page + hoàn tất',
-];
 export const stageList = (upTo) => Array.from({ length: upTo }, (_, i) => i + 1).join(',');
 export const SCREENS = ['desktop', 'tablet', 'mobile', 'widescreen'];
 const LABEL = { desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile', widescreen: 'Widescreen' };

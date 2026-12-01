@@ -21,6 +21,12 @@ const classOf = (node, root, det) => {
 const fadeOf = (node) => visibleKids(node).find((k) => k.place === 'ABSOLUTE' && k.fills?.some((f) => f.type === 'GRADIENT_LINEAR'));
 const fold = (s) => String(s ?? '').trim().toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/\p{M}/gu, '');
 const COLLAPSE = /^(thu gon|collapse|show less|see less|an bot|rut gon)$/;
+function pinnedBottom(root, button) {
+  const holder = (function find(n) { for (const c of n.children ?? []) { if (c.id === button.id) return n; const f = find(c); if (f) return f; } return null; })(root);
+  if (!holder?.box || !button.box) return [];
+  const gap = Math.round((holder.box.h - (button.box.y + button.box.h)) * 1e4) / 1e4;
+  return [{ decl: `top: auto !important; bottom: ${gap}px !important;` }];
+}
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // The full frame draws the same button again, with the open label ("Thu gọn") and the caret pointing up.
@@ -119,7 +125,12 @@ export default {
           _interactions: [{ id: rowId(cls, 'rm'), trigger: 'click', action: 'toggleAttribute', target: 'custom', targetSelector: `.${cls}`, actionAttributeKey: 'class', actionAttributeValue: OPEN }],
         },
         dropSettings: ['link'],
-        css: [{ decl: 'background-color: transparent;' }],
+        css: [
+          { decl: 'background-color: transparent;' },
+          // A button the designer pinned over the bottom edge stays at the bottom of the frame while it grows. A top offset from another frame
+          // (the phone frame pins it with `top`) would leave it in the middle of the opened text.
+          ...(buttonNode?.place === 'ABSOLUTE' ? pinnedBottom(root, buttonNode) : []),
+        ],
       };
     }
     return out;

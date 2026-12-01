@@ -21,6 +21,6 @@ Required before the edit:
 2. Add a test whose copy is not the copy of the failing file. A Vietnamese price row is not covered by another Vietnamese price row. Cover the same shape with different words.
 3. Keep the existing tests of that kind passing.
 
-If you cannot write that second example, do not edit the rule. Record the miss in `history/notes/gaps.md`. How to fix a miss, and how to add a component, is `process/docs/recognition.md`. The catalog is `process/modules/recognize-parts/kinds.mjs`.
+If you cannot write that second example, do not edit the rule. Record the miss in `notes/gaps.md` of the session (`history/{timestamp}-{name}/notes/`). How to fix a miss, and how to add a component, is `process/docs/recognition.md`. The catalog is `process/modules/recognize-parts/kinds.mjs`.
 
 During a generate run, do not edit `process/` or the theme. The same miss is a note, not a local patch.

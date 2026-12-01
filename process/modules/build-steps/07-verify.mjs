@@ -20,7 +20,7 @@ import { tierOf, TIER_NAME, verdictOf } from '../common/severity.mjs';
 import { settleMeasuredRows } from '../visual-check/settle.mjs';
 import { computeStates, fingerprintOf, frameDone, summarize } from '../common/node-state.mjs';
 import { download, getRenders } from '../read-figma/api.mjs';
-import { screensToProve } from '../breakpoints/solo.mjs';
+import { screensToProve } from '../breakpoints/phone.mjs';
 import { need, requireSiteEnv } from '../common/env.mjs';
 
 // View on frontend is the template path plus bricks_preview. The host is the WP_URL in .env.

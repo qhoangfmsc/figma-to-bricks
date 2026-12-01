@@ -80,7 +80,18 @@ function blankPane(index, drawn, titles, det, chip, sample, sampleText) {
 
 const paneDisplay = (node) => (['HORIZONTAL', 'VERTICAL'].includes(node.layout?.mode) ? 'flex' : node.layout?.mode === 'GRID' ? 'grid' : null);
 
+// Responsive contract of this component (owner's decision 2026-11-27, process/docs/INTENT-LAYOUT.md). `match` finds the element by the class or
+// element name this component writes, never by a layer name. `rules` returns the declarations written under the Figma frame width.
+// ctx = { kids: (el) => children, holdsText: (el) => bool }.
+const hasClass = (e, name) => new RegExp(`\\b${name}\\b`).test(`${e.settings?._cssClasses ?? ''} ${e.settings?._hidden?._cssClasses ?? ''}`);
+// the bar scrolls inside itself (breakpoints/intent stepOpenBreakpoints); a pane and the holder may shrink
+const RESPONSIVE = [
+  { match: (e) => e.name === 'tabs-nested', rules: (e) => [{ id: e.id, tag: 'cr', body: 'min-width: 0; max-width: 100%;' }] },
+  { match: (e) => hasClass(e, 'tab-pane'), rules: (e) => [{ id: e.id, tag: 'tp', body: 'min-width: 0; max-width: 100%;' }] },
+];
+
 export default {
+  responsive: RESPONSIVE,
   id: PartKind.TABS,
   status: 'implemented',
   label: 'Tabs (basic)',

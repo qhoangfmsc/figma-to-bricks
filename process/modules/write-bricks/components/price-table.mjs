@@ -1497,7 +1497,26 @@ export function missingBoundTables(tree, detections) {
   ];
 }
 
+// Responsive contract of this component (process/docs/INTENT-LAYOUT.md). The package cards are one element built by a query loop, and a loop
+// child has no css of its own: the row (their host) carries the rules. The cards keep the width Figma drew while the row holds them, wrap when it
+// cannot, and take the line below the floor.
+const pxOf = (v) => (typeof v === 'string' && v.endsWith('px') ? parseFloat(v) : null);
+const RESPONSIVE = [{
+  match: (e) => /\bf2b-pkg\b/.test(`${e.settings?._cssClasses ?? ''} ${e.settings?._hidden?._cssClasses ?? ''}`),
+  rules: (e, { byId }) => {
+    const host = byId(e.parent);
+    const w = pxOf(e.settings?._width) ?? pxOf(e.settings?._flexBasis) ?? pxOf(e.settings?._widthMax);
+    if (!host || w == null) return [];
+    const gap = pxOf(host.settings?._rowGap) ?? pxOf(host.settings?._columnGap) ?? pxOf(host.settings?._gap) ?? 0;
+    return [
+      { id: host.id, tag: 'pk', body: `flex-wrap: wrap; row-gap: ${gap}px;` },
+      { id: host.id, tag: 'pc', selector: `#brxe-${host.id} > .f2b-pkg`, body: `flex: 0 1 ${Math.round(w)}px; min-width: min(${Math.round(w)}px, 100%); max-width: 100%;` },
+    ];
+  },
+}];
+
 export default {
+  responsive: RESPONSIVE,
   id: PartKind.PRICE_TABLE,
   status: 'implemented',
   label: 'Price table',

@@ -6,9 +6,10 @@
 //   node process/template.mjs build --desktop URL --answers '<json>'
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { resolveWorkspace } from './modules/common/workspace.mjs';
+import { resolveWorkspace, startSession, useLatestSession } from './modules/common/workspace.mjs';
+import { parseFigmaUrl } from './modules/read-figma/url.mjs';
 import { fetchStep } from './modules/build-steps/01-fetch.mjs';
 import { treeStep } from './modules/build-steps/02-tree.mjs';
 import { detectStep } from './modules/build-steps/03-detect.mjs';
@@ -31,6 +32,10 @@ import { reviewFrame } from './modules/build-steps/template/review.mjs';
 import { attachFilledFrames } from './modules/build-steps/template/filled.mjs';
 import { outcomeOf, readyForUser } from './modules/build-steps/template/outcome.mjs';
 import { requireSiteEnv } from './modules/common/env.mjs';
+import { need } from './modules/common/env.mjs';
+import { bridge } from './modules/write-bricks/bridge.mjs';
+import { frontendCheckUrl } from './modules/build-steps/07-verify.mjs';
+import { auditAndRecord } from './modules/breakpoints/intent/safe.mjs';
 
 const ROUNDS = 3;
 const CONFIRMED = /^(có|co|yes)$/i;
@@ -93,9 +98,18 @@ function frameWidth(ws) {
   return box?.w ?? null;
 }
 
+// look and build work in the session the owner just read (the newest one with this desktop frame). A session is never found by an older run.
+function enterSession(desktopUrl) {
+  const ref = parseFigmaUrl(desktopUrl);
+  if (!useLatestSession(ref.fileKey, ref.nodeId)) throw new Error('Chưa có lần read nào cho frame này. Chạy read trước (mỗi template mới là một lần read mới).');
+}
+
 export async function readTemplate(frames, { log = () => {} } = {}) {
   enableRunCache();
   const desktop = frames.desktop;
+  // Every read is a new template made from Figma alone: a new folder history/{timestamp}-{name}, nothing carried from an older one.
+  const node = (await figmaGet(`/v1/files/${desktop.fileKey}/nodes?ids=${encodeURIComponent(desktop.nodeId)}&depth=1`)).nodes?.[desktop.nodeId]?.document;
+  log(`Phiên mới: ${startSession(node?.name ?? desktop.nodeId)}`);
   await refreshRunCache(desktop.fileKey);
   let formErrors = {};
   try {
@@ -124,7 +138,7 @@ export async function readTemplate(frames, { log = () => {} } = {}) {
     return {
       key: slot.key,
       ...(slot.wide ? { minWidth: Math.round(width) } : { maxWidth: slot.maxWidth }),
-      workspace: prepared[slot.id].ws.dir.split('/').pop(),
+      workspace: relative(dirname(base.dir), prepared[slot.id].ws.dir),
       width,
     };
   });
@@ -204,6 +218,7 @@ function planQuestions(raw, fileKey) {
 }
 
 export function recordLook(desktopUrl, groups) {
+  enterSession(desktopUrl);
   const base = resolveWorkspace(desktopUrl);
   const shown = applyAiLook(base, groups);
   const asked = decide(base, { namedOnly: true });
@@ -215,6 +230,7 @@ export function recordLook(desktopUrl, groups) {
 }
 
 export async function buildTemplate(desktopUrl, answers, { log = () => {} } = {}) {
+  enterSession(desktopUrl);
   const base = resolveWorkspace(desktopUrl);
   if (!base.has('tree.json')) throw new Error('Chưa đọc Figma. Chạy read trước.');
   if (base.has('look.json') && !lookReport(base.readJson('look.json')).ready) {
@@ -255,6 +271,7 @@ export async function buildTemplate(desktopUrl, answers, { log = () => {} } = {}
   let frames = [];
   let seen = '';
   let verifyStatus = 0;
+  let phoneChecks = [];
   for (let round = 1; round <= ROUNDS; round++) {
     if (round > 1) {
       log('Kiểm tra còn lệch. Dựng lại đúng template này từ quyết định đã chốt.');
@@ -275,6 +292,15 @@ export async function buildTemplate(desktopUrl, answers, { log = () => {} } = {}
     if (!outcome.ok) throw outcome.error;
     seen = bricksHash(base);
     frames = measuredFrames(base, responsive, outcome.verified);
+    // Render the pushed template at seven widths. A container that breaks falls back to one column
+    // (safe mode) and the next round pushes it. A container that still breaks after that is listed, not hidden.
+    const preview = await bridge('POST', `/preview/${stateNow.templateId}`);
+    const audited = await auditAndRecord(base, base.readJson('bricks.json'), frontendCheckUrl(preview.url, need('WP_URL')));
+    const n = Object.keys(audited.added).length;
+    log(`Bộ đo responsive: ${audited.total} lỗi ở ${Object.keys(audited.result).length} độ rộng${n ? `, ${n} container lùi về một cột (an toàn)` : ''}.`);
+    phoneChecks = audited.phone;
+    log(`Điện thoại bắt buộc: ${phoneChecks.map((p) => `${p.size} ${p.issues} lỗi`).join(', ')}.`);
+    if (n && round < ROUNDS) continue;
     if (readyForUser(frames)) break;
     if (round === 1) {
       const repaired = recheckAttrs(base);
@@ -296,6 +322,7 @@ export async function buildTemplate(desktopUrl, answers, { log = () => {} } = {}
       look: f.verify ? Math.round(f.verify.visualMean * 100) / 100 : null,
       review: reviewFrame(f.verify, f.key),
     })),
+    phoneChecks,
     verifyStatus,
   };
 }

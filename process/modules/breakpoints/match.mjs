@@ -82,3 +82,36 @@ export function matchTrees(base, variant, { aliases = {} } = {}) {
     unmatchedBase: all(base).filter((n) => !baseIds.has(n.id)),
   };
 }
+
+// A paired container whose two frames hold other words is not one design drawn twice: the phone frame there is a sketch with its own
+// copy. Pairing it child by child crosses styles (a heading takes the style of a price). The desktop frame holds the data of every
+// breakpoint (owner's decision 2026-11-27), so such a container keeps the desktop subtree and the layout rules of the intent engine; the
+// phone subtree is not added. Returns [{ base, variant }] of the top-most such pairs. An alias inside the container means someone paired
+// it by hand, so it is left alone.
+const normText = (s) => String(s).replace(/\s+/g, ' ').trim().toLowerCase();
+function textsOf(n, out = []) {
+  if (n.type === 'TEXT') { const t = normText(textOf(n)); if (t) out.push(t); return out; }
+  for (const c of visibleKids(n)) textsOf(c, out);
+  return out;
+}
+export function disagreeingPairs(base, variant, pairs, { aliases = {}, minTexts = 3, minOverlap = 0.34 } = {}) {
+  const baseById = new Map();
+  (function rec(n) { baseById.set(n.id, n); visibleKids(n).forEach(rec); })(base);
+  const out = [];
+  const aliased = new Set(Object.keys(aliases));
+  const insideAlias = (n) => { for (const d of descendants(n)) if (aliased.has(d.id)) return true; return false; };
+  (function rec(v) {
+    const bId = pairs.get(v.id);
+    const b = bId && baseById.get(bId);
+    if (b && b.id !== base.id && visibleKids(b).length && visibleKids(v).length && !insideAlias(v)) {
+      const tb = textsOf(b), tv = textsOf(v);
+      if (Math.max(tb.length, tv.length) >= minTexts) {
+        const setB = new Set(tb);
+        const shared = new Set(tv.filter((t) => setB.has(t))).size;
+        if (shared / Math.max(setB.size, new Set(tv).size) < minOverlap) { out.push({ base: b.id, variant: v.id }); return; }
+      }
+    }
+    visibleKids(v).forEach(rec);
+  })(variant);
+  return out;
+}

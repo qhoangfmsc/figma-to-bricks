@@ -31,11 +31,3 @@ export function requireSiteEnv(source = env) {
     throw new Error(`Missing ${missing.join(', ')}. Set them in .env for the site you are on.`);
   }
 }
-
-export function siteUrl() {
-  return new URL(need('WP_URL', 'Set WP_URL in .env to the site you are on.'));
-}
-
-export function isLocalSite(url = siteUrl()) {
-  return url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-}

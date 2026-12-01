@@ -117,3 +117,12 @@ test('a readmore button set to "không làm gì" does not toggle; the default st
   assert.equal(still.btn.settings._interactions, undefined);
   assert.equal(typeof applyAnswers, 'function');
 });
+
+test('a Xem thêm button pinned over the bottom edge stays at the bottom while the frame grows', () => {
+  const text = { id: 'lt', type: 'TEXT', text: { characters: 'Read all', fontFamily: 'Inter', fontSize: 14, fontWeight: 400, lineHeightPx: 20, align: 'LEFT' }, box: { x: 0, y: 0, w: 60, h: 20 } };
+  const button = { id: 'go', name: 'Button', type: 'INSTANCE', place: 'ABSOLUTE', box: { x: 10, y: 300, w: 200, h: 40 }, children: [text] };
+  const clipped = { id: 'body', name: 'Body', clip: true, box: { x: 0, y: 0, w: 220, h: 340 }, children: [{ id: 'cp', type: 'TEXT', text: { characters: 'Long copy' } }] };
+  const holder = { id: 'wrap', name: 'Wrap', box: { x: 0, y: 0, w: 220, h: 345 }, children: [clipped, button] };
+  const out = readmore.descendants(clipped, { params: { button: 'go' } }, { root: { id: 'page', name: 'Page', children: [holder] } });
+  assert.ok(out.go.css.some((rule) => /top: auto !important; bottom: 5px !important/.test(rule.decl)));
+});

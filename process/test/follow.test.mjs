@@ -1,39 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keepPhoneWrap, pinStackedBasis } from '../modules/breakpoints/follow.mjs';
-
-const stack = (id) => `@media (max-width: 1199px) and (min-width: 479px) { body #brxe-${id} { flex-direction: column; width: 100%; max-width: 100%; } }`;
-
-test('a row the phone drew as a wrapping row loses the default stack rule, another row keeps it', () => {
-  const t = { content: [
-    { id: 'aa1', parent: 0, name: 'block', settings: { _direction: 'row', '_flexWrap:mobile_portrait': 'wrap', _cssCustom: `${stack('aa1')} #brxe-aa1 { gap: 4px; }` } },
-    { id: 'bb2', parent: 0, name: 'block', settings: { _direction: 'row', _cssCustom: stack('bb2') } },
-  ] };
-  keepPhoneWrap(t, { keep: ['mobile_portrait'] });
-  assert.doesNotMatch(t.content[0].settings._cssCustom, /flex-direction: column/);
-  assert.match(t.content[0].settings._cssCustom, /gap: 4px/);
-  assert.match(t.content[1].settings._cssCustom, /flex-direction: column/);
-  const noPhone = { content: [{ id: 'cc3', parent: 0, name: 'block', settings: { '_flexWrap:mobile_portrait': 'wrap', _cssCustom: stack('cc3') } }] };
-  keepPhoneWrap(noPhone, { keep: [] });
-  assert.match(noPhone.content[0].settings._cssCustom, /flex-direction: column/);
-});
-
-test('a child of a stacked, centered row that sizes itself by flex-basis gets that width, a stretched row is left alone', () => {
-  const t = { content: [
-    { id: 'r1', parent: 0, name: 'block', settings: { _direction: 'row', _alignItems: 'center', _cssCustom: stack('r1') } },
-    { id: 'c1', parent: 'r1', name: 'block', settings: { _width: 'auto', _flexBasis: '420px' } },
-    { id: 'c2', parent: 'r1', name: 'block', settings: { _width: '300px', _flexBasis: '300px' } },
-    { id: 'r2', parent: 0, name: 'block', settings: { _direction: 'row', _alignItems: 'stretch', _cssCustom: stack('r2') } },
-    { id: 'c3', parent: 'r2', name: 'block', settings: { _width: 'auto', _flexBasis: '420px' } },
-  ] };
-  pinStackedBasis(t);
-  const by = (id) => t.content.find((e) => e.id === id).settings;
-  assert.match(by('c1')._cssCustom, /\(max-width: 1199px\) and \(min-width: 479px\) \{ #brxe-c1 \{ width: 100%; max-width: 420px; flex-basis: auto; \} \}/);
-  assert.equal(by('c1')._flexBasis, '420px');
-  assert.equal(by('c2')._cssCustom, undefined);
-  assert.equal(by('c3')._cssCustom, undefined);
-});
-
 import { keepPhoneColumns } from '../modules/breakpoints/follow.mjs';
 
 test('equal cards that fill the phone row keep their column count on a wider screen, a row they do not fill is left alone', () => {

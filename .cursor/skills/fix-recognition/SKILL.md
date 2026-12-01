@@ -5,7 +5,7 @@ description: Fix a wrong Figma-to-Bricks detection or a built template that does
 
 # Fix a miss
 
-The catalog is `process/modules/recognize-parts/kinds.mjs`. The check after a fix is `.cursor/skills/check-template/SKILL.md`. During a generate run, do not edit `process/`. Write the miss in `history/notes/gaps.md`.
+The catalog is `process/modules/recognize-parts/kinds.mjs`. The check after a fix is `.cursor/skills/check-template/SKILL.md`. During a generate run, do not edit `process/`. Write the miss in `notes/gaps.md` of the session (`history/{timestamp}-{name}/notes/`).
 
 ## Name the miss
 

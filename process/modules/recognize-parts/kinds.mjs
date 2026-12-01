@@ -365,7 +365,6 @@ export const TabKind = [PartKind.TABS, PartKind.TAB_SWITCH];
 export const MenuKind = [PartKind.MENU, PartKind.MENU_SLIDER];
 export const ListKind = [PartKind.ACCORDION, PartKind.TABS, PartKind.MENU, PartKind.MENU_SLIDER, PartKind.CAROUSEL, PartKind.FORM];
 export const StateKind = [PartKind.ACCORDION, PartKind.MENU, PartKind.MENU_SLIDER, PartKind.TABS, PartKind.TAB_SWITCH];
-export const childKindIds = () => [...new Set(Object.values(SIGNAL_RULES).flatMap((rule) => (rule.childComponent ?? []).map((child) => child.id)))];
 
 // The only set of names the picture may use. A part id is not in this set.
 export const lookKinds = () => new Set([...Object.keys(SIGNAL_RULES), 'block']);

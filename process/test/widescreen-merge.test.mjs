@@ -225,3 +225,19 @@ test('members of a repeated group that the phone frame did not draw stay, with t
   for (const row of rows) assert.equal(row.settings['_padding:mobile_portrait'].top, '12px');
   assert.ok(!/display: none/.test(JSON.stringify(rows.map((row) => row.settings._cssCustom ?? '')) + JSON.stringify(rows.map((row) => row.settings['_display:mobile_portrait'] ?? ''))));
 });
+
+test('a variant marked whole is not paired: both frames stay complete', async () => {
+  const { mergeResponsive } = await import('../modules/breakpoints/merge.mjs');
+  const el = (id, parent, name, settings = {}) => ({ id, parent, name, settings });
+  const frame = (prefix) => ({
+    tree: { id: `${prefix}0`, name: 'Root', type: 'FRAME', children: [{ id: `${prefix}1`, name: 'Box', type: 'FRAME', children: [] }] },
+    template: { content: [el(`${prefix}r`, 0, 'section'), el(`${prefix}b`, `${prefix}r`, 'block')] },
+    mapping: { [`${prefix}0`]: { bricksId: `${prefix}r` }, [`${prefix}1`]: { bricksId: `${prefix}b` } },
+  });
+  const base = frame('b');
+  const variant = { key: 'mobile_portrait', maxWidth: 478, whole: true, aliases: {}, ...frame('v') };
+  const out = mergeResponsive({ base, variants: [variant] });
+  const ids = out.template.content.map((e) => e.id);
+  assert.ok(ids.includes('br') && ids.includes('bb') && ids.includes('vr') && ids.includes('vb'), `both frames stay: ${ids}`);
+  assert.ok(out.warnings.some((w) => /stays whole/.test(w.msg)));
+});

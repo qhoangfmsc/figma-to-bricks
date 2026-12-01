@@ -14,9 +14,8 @@ import { PartKind, isKind, isAnyKind, ListKind, StateKind } from '../recognize-p
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { readSync } from '../write-bricks/components/accordion.mjs';
 import { tabInventory } from '../write-bricks/components/tabs.mjs';
-import { switchInventory, tabQuestions, tabTitles } from '../write-bricks/components/tab-switch.mjs';
+import { switchInventory, tabTitles } from '../write-bricks/components/tab-switch.mjs';
 import { firstText } from '../write-bricks/components/helpers.mjs';
 import { parseFigmaUrl } from '../read-figma/url.mjs';
 import { matchTrees } from '../breakpoints/match.mjs';
@@ -344,15 +343,6 @@ export function readItems(v) {
     }
   }
   return { kind: 'bad', why: 'để trống để dùng các mục đang có, hoặc dán link khung chứa đủ mục' };
-}
-
-// Default is on: Bricks' own interval placeholder is 3000ms (slider-nested.php). "không tự chuyển" is the only off switch.
-export function readAutoplay(v) {
-  const folded = fold(v);
-  if (/^(khong|no|khong tu chuyen)$/.test(folded)) return { on: false };
-  const n = String(v ?? '').match(/(\d+(?:\.\d+)?)/);
-  if (n && +n[1] > 0 && +n[1] <= 120) return { on: true, seconds: +n[1] };
-  return { why: 'viết số giây, ví dụ 5 giây, hoặc ghi đừng tự chạy' };
 }
 
 // The chat filters a sentence into a choice before build. This keeps the words as typed.

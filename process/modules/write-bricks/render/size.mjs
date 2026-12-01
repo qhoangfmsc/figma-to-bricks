@@ -163,11 +163,21 @@ function writeFill(node, parent, axis, settings, expect, boxValue, primary, grid
   } else if (grid) {
     if (axis === 'v') addCustomCss(settings, 'align-self: stretch;');
   } else if (mode === 'HORIZONTAL' && !childHangsOutside(node)) {
-    // Bricks writes width 100% with the stretch control, which would drop a fixed width on this item.
+    // Bricks turns the `_alignSelf: stretch` control into width 100%, and that id rule beats the item's own fixed width (a 558px column took
+    // the whole 1140px row and pushed its sibling to 0px). An item with a fixed width gets the stretch as css only; an item that fills keeps the control.
     // An absolute child drawn outside this frame is positioned against the frame box, so the frame keeps that box.
-    settings._alignSelf = 'stretch';
+    // A box that hugs its content width (`auto` with no grow) is not a width the stretch may take either: Bricks would write width 100% for it and the box
+    // would take the whole row. Its height still stretches through the css line below.
+    const hugsWidth = settings._width === 'auto' && !(Number(settings._flexGrow) > 0);
+    const fixedWidth = hugsWidth || (settings._width && settings._width !== '100%' && settings._width !== 'auto');
+    if (!fixedWidth) settings._alignSelf = 'stretch';
     addCustomCss(settings, 'align-self: stretch;');
-    if (settings._width && settings._width !== '100%') addClassCss(settings, `width: ${settings._width};`);
+    // A box whose children are all pinned (a mosaic of photos) takes its height from the stretch. When it is alone on its line (the row wrapped)
+    // nothing stretches it and the pinned share of a zero height is zero, so it keeps the proportion Figma drew.
+    const kids = (node.children ?? []).filter((c) => c.visible !== false);
+    if (kids.length && kids.every((c) => c.place === 'ABSOLUTE') && node.box?.w > 0 && node.box?.h > 0) {
+      addCustomCss(settings, `aspect-ratio: ${Math.round(node.box.w * 100) / 100} / ${Math.round(node.box.h * 100) / 100};`);
+    }
   } else if (parent?.sizing?.[axis] === 'HUG') {
     settings[dim] = px(boxValue);
     if (axis === 'h') settings._widthMax = 'none';

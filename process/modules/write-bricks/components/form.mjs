@@ -359,7 +359,20 @@ function writeSubmit(target, node, submit, warn) {
   addCustomCss(target, rules.join(' '), ' button[type=submit]');
 }
 
+// Responsive contract of this component (owner's decision 2026-11-27, process/docs/INTENT-LAYOUT.md). `match` finds the element by the class or
+// element name this component writes, never by a layer name. `rules` returns the declarations written under the Figma frame width.
+// ctx = { kids: (el) => children, holdsText: (el) => bool }.
+// a field and its row may shrink; a field is never wider than its row
+const RESPONSIVE = [{
+  match: (e) => e.name === 'form',
+  rules: (e, { kids }) => [
+    { id: e.id, tag: 'fm', body: 'max-width: 100%; min-width: 0;' },
+    ...kids(e).filter((c) => c.settings?._position !== 'absolute').map((c) => ({ id: c.id, tag: 'ff', body: 'min-width: 0; max-width: 100%;' })),
+  ],
+}];
+
 export default {
+  responsive: RESPONSIVE,
   id: PartKind.FORM,
   status: 'implemented',
   label: 'Form',

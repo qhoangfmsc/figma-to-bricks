@@ -98,6 +98,3 @@ export function validate(det, tree) {
   for (const s of det.sections) if (!findNode(tree, s.node)) problems.push(`section ${s.id}: node ${s.node} is not in the tree`);
   return problems;
 }
-
-// node id -> approved entry (what the build applies)
-export const approvedByNode = (det) => new Map((det?.components ?? []).filter((c) => c.status === 'approved').map((c) => [c.node, c]));

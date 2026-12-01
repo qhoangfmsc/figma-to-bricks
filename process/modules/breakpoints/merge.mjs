@@ -19,7 +19,7 @@
 //     (under the partner of its nearest paired ancestor, after its previous sibling) and hidden in the other ranges.
 // Not supported (reported, never silently approximated): a setting present in the wider frame and absent in the variant (CSS cannot unset it),
 //   a paired node whose parent changed to another paired node (moved between containers).
-import { matchTrees } from '../breakpoints/match.mjs';
+import { matchTrees, disagreeingPairs } from '../breakpoints/match.mjs';
 
 const NON_STYLE = new Set(['_cssId', '_cssClasses', '_attributes', '_hidden', '_cssCustom']);
 const COMPONENT_STYLE = new Set(['typography', 'typographyPrefix', 'typographySuffix', 'gutter', 'iconGap', 'titleTypography', 'titleMargin', 'countTypography', 'prefixTypography', 'suffixTypography']);
@@ -198,10 +198,31 @@ export function mergeResponsive({ base, variants }) { // base.sig / variants[].s
         pairs.clear();
       }
     }
+    // The chat decided (responsive.json `whole: true`) that this frame is a design of its own: it is not paired, each frame stays whole and is shown in its own range.
+    if (v.whole === true) {
+      warn(v.tree, `${v.key}: this frame stays whole (responsive.json whole: true)`);
+      pairs.clear();
+    }
     const priceLoop = (template) => (template?.content ?? []).some((item) => String(item.settings?.query?.objectType ?? '').startsWith('vnxsp_'));
     if (priceLoop(v.template) && priceLoop(base.template)) {
       warn(v.tree, `${v.key}: this frame has its own price table, so the frame stays whole and keeps the same dynamic data`);
       pairs.clear();
+    }
+    // A container whose frames hold other words keeps the desktop subtree (see match.mjs). Its descendants are not paired,
+    // the phone subtree is not added, and the desktop elements stay shown in this frame's range.
+    const keepDesktop = disagreeingPairs(base.tree, v.tree, pairs, { aliases: v.aliases });
+    const ignoredVar = new Set();
+    const keptBase = new Set();
+    for (const cut of keepDesktop) {
+      const below = (root, set) => { (function rec(n) { for (const c of n.children ?? []) { set.add(c.id); rec(c); } })(root); };
+      const vRoot = vNode.get(cut.variant);
+      const bRoot = (function find(n) { if (n.id === cut.base) return n; for (const c of n.children ?? []) { const hit = find(c); if (hit) return hit; } return null; })(base.tree);
+      const vBelow = new Set(); below(vRoot, vBelow);
+      const bBelow = new Set(); below(bRoot, bBelow);
+      for (const id of vBelow) pairs.delete(id);
+      vBelow.forEach((id) => ignoredVar.add(id));
+      bBelow.forEach((id) => keptBase.add(id));
+      warn(vRoot, `${v.key}: "${vRoot.name}" holds other words than the desktop frame, so it keeps the desktop content and layout (no pairing below it)`);
     }
     const vMap = {};
     const pairedBase = new Set(pairs.values());
@@ -330,7 +351,9 @@ export function mergeResponsive({ base, variants }) { // base.sig / variants[].s
     // variant-only elements: whatever has no partner. Top-most ones are inserted into the composite tree.
     const idMap = new Map(); // variant element id -> composite element (paired) or itself (new)
     for (const [vid, bEl] of pairedEl) idMap.set(vid, bEl);
-    const newEls = v.template.content.filter((e) => !pairedEl.has(e.id));
+    const ignoredEl = new Set(Object.entries(v.mapping).filter(([fid, m]) => m?.bricksId && ignoredVar.has(bareId(fid))).map(([, m]) => m.bricksId));
+    for (const fid of keptBase) { const el = baseElOf(fid); if (el) exists.get(el.id)?.add(v.key); }
+    const newEls = v.template.content.filter((e) => !pairedEl.has(e.id) && !ignoredEl.has(e.id));
     for (const e of newEls) idMap.set(e.id, e);
     const vById = new Map(v.template.content.map((e) => [e.id, e]));
     for (const e of newEls) {

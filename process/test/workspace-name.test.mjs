@@ -66,3 +66,38 @@ test('a taken timestamp takes the next millisecond', () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// One template, one folder: history/{timestamp}-{name}/runs and notes. A read never finds an older session, look and build find the newest.
+import { listSessions, notesDir, sessionDir, startSession, useLatestSession, workRoot } from '../modules/common/workspace.mjs';
+
+test('every read starts a new session folder with runs and notes; look and build use the newest one that holds the frame', () => {
+  const history = mkdtempSync(join(tmpdir(), 'f2b-history-'));
+  const before = process.env.F2B_SESSION;
+  try {
+    const first = startSession('Studio Deck', { now: 1700000000000, history });
+    assert.equal(basename(first), '1700000000000-Studio-Deck');
+    assert.ok(existsSync(join(first, 'runs')) && existsSync(join(first, 'notes')));
+    assert.equal(sessionDir(), first);
+    assert.equal(workRoot(), join(first, 'runs'));
+    assert.equal(notesDir(), join(first, 'notes'));
+    const ws = resolveWorkspace(url, workRoot());
+    ws.writeJson('meta.json', ws.ref);
+    // a second read of the same frame is a different folder; the first is not touched
+    const second = startSession('Studio Deck', { now: 1700000000000, history });
+    assert.notEqual(second, first);
+    assert.equal(basename(second), '1700000000001-Studio-Deck');
+    assert.equal(findRunDir(workRoot(), 'AbcdEFGHijkl', '12:34'), '', 'the new session does not see the old frame');
+    const again = resolveWorkspace(url, workRoot());
+    again.writeJson('meta.json', again.ref);
+    writeFileSync(join(again.dir, 'plan.md'), 'new');
+    assert.ok(!existsSync(join(first, 'runs', basename(again.dir), 'plan.md')));
+    // look / build: the newest session with this frame
+    delete process.env.F2B_SESSION;
+    assert.equal(useLatestSession('AbcdEFGHijkl', '12:34', { history }), second);
+    assert.equal(useLatestSession('AbcdEFGHijkl', '99:99', { history }), '');
+    assert.deepEqual(listSessions(history).map((d) => basename(d)), ['1700000000000-Studio-Deck', '1700000000001-Studio-Deck']);
+  } finally {
+    if (before === undefined) delete process.env.F2B_SESSION; else process.env.F2B_SESSION = before;
+    rmSync(history, { recursive: true, force: true });
+  }
+});

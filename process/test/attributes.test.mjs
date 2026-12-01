@@ -37,10 +37,10 @@ test('cross-axis stretch fills the Align self control and keeps the Figma width'
     }],
   }]));
   const card = settings(built, 'card');
-  assert.equal(card._alignSelf, 'stretch');
+  // a fixed width keeps its width: the stretch is css only (the Bricks control would write width 100%)
+  assert.equal(card._alignSelf, undefined);
   assert.equal(card._width, '88px');
   assert.match(card._cssCustom, /align-self: stretch;/);
-  assert.match(card._cssCustom, /\.brxe-\w+\.brxe-block \{ width: 88px; \}/);
 });
 
 test('layoutAlign center and max become Align self, without a stretch width', () => {
@@ -131,4 +131,20 @@ test('a slider list keeps cross-axis align and leaves the axis Splide translates
   const slide = settings(built, 'a');
   assert.match(slide._cssCustom, /flex-direction: column; justify-content: flex-start; align-items: flex-start;/);
   assert.match(slide._cssCustom, /row-gap: 4px;/);
+});
+
+test('a stretched box whose children are all pinned keeps the proportion Figma drew', () => {
+  const pin = (id) => ({ id, name: id, type: 'FRAME', layoutPositioning: 'ABSOLUTE', absoluteBoundingBox: box(0, 0, 40, 40), children: [] });
+  const built = build(root([{
+    id: 'row', name: 'Row', type: 'FRAME',
+    absoluteBoundingBox: box(0, 0, 400, 200),
+    layoutMode: 'HORIZONTAL',
+    children: [{
+      id: 'mosaic', name: 'Mosaic', type: 'FRAME',
+      layoutSizingHorizontal: 'FIXED', layoutSizingVertical: 'FILL', layoutAlign: 'STRETCH',
+      absoluteBoundingBox: box(0, 0, 150, 200),
+      children: [pin('p1'), pin('p2')],
+    }],
+  }]));
+  assert.match(settings(built, 'mosaic')._cssCustom, /aspect-ratio: 150 \/ 200;/);
 });

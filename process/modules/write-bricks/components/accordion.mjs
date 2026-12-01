@@ -156,7 +156,27 @@ function writeItems(out, items, det, drawn, drawnText, withGap, stateCss) {
   }
 }
 
+// Responsive contract of this component (owner's decision 2026-11-27, process/docs/INTENT-LAYOUT.md). `match` finds the element by the class or
+// element name this component writes, never by a layer name. `rules` returns the declarations written under the Figma frame width.
+// ctx = { kids: (el) => children, holdsText: (el) => bool }.
+const hasClass = (e, name) => new RegExp(`\\b${name}\\b`).test(`${e.settings?._cssClasses ?? ''} ${e.settings?._hidden?._cssClasses ?? ''}`);
+const RESPONSIVE = [
+  {
+    // the title row never wraps: the question takes what the icon leaves, the icon keeps its size
+    match: (e) => hasClass(e, 'accordion-title-wrapper'),
+    rules: (e, { kids, holdsText }) => [
+      { id: e.id, tag: 'at', body: 'flex-wrap: nowrap; align-items: center; min-width: 0; max-width: 100%;' },
+      ...kids(e).filter((c) => c.settings?._position !== 'absolute').map((c) => (holdsText(c)
+        ? { id: c.id, tag: 'aq', body: 'flex: 1 1 0; min-width: 0; max-width: 100%; overflow-wrap: break-word;' }
+        : { id: c.id, tag: 'ai', body: 'flex: 0 0 auto;' })),
+    ],
+  },
+  // the answer wraps inside the item
+  { match: (e) => hasClass(e, 'accordion-content-wrapper'), rules: (e) => [{ id: e.id, tag: 'ac', body: 'min-width: 0; max-width: 100%; overflow-wrap: break-word;' }] },
+];
+
 export default {
+  responsive: RESPONSIVE,
   id: PartKind.ACCORDION,
   status: 'implemented',
   label: 'Accordion (basic)',

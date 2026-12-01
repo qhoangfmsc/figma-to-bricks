@@ -27,7 +27,7 @@ The map of our docs is `process/docs/INDEX.md`. Each component is one file in `p
 - Do not write theme styles. CSS loading stays External files.
 - A domain lookup stays layout. Its action belongs to the vietnix-center plugin. A price table and a comparison table are mandatory bound components. Figma is their layout. The data is one id, the same id on every breakpoint, rendered as dynamic data. The words Figma drew are the slot look. Without the id the build stops.
 - Plan text stays free. Code switches on the enum in `choices.json`.
-- During a generate run, do not edit `process/` or the theme. A miss goes to `history/notes/gaps.md`.
+- During a generate run, do not edit `process/` or the theme. A miss goes to `notes/gaps.md` of the session (`history/{timestamp}-{name}/notes/`).
 
 ## The old copy is a shelf
 
@@ -80,4 +80,4 @@ Popup keys are the controls in `wp-content/themes/bricks/includes/popups.php`. T
 
 ## Read errors
 
-A Figma read that fails is one line in `history/notes/read-errors.md` (`process/modules/common/read-errors.mjs`): the step, the file, the node, and the error text. A null prototype action is skipped. A flat image Figma cannot render stays elements. The section is not aborted for that node.
+A Figma read that fails is one line in `notes/read-errors.md` of the session (`history/{timestamp}-{name}/notes/`) (`process/modules/common/read-errors.mjs`): the step, the file, the node, and the error text. A null prototype action is skipped. A flat image Figma cannot render stays elements. The section is not aborted for that node.
