@@ -1293,3 +1293,40 @@ test('the script written into the page holds no backslash, because the site drop
   const script = priceCardScript();
   assert.equal(script.includes(String.fromCharCode(92)), false);
 });
+
+import { parseServicePriceApi, parseWidgetData as parseAny } from '../modules/write-bricks/components/price-data.mjs';
+
+test('the Service Pricing tool shape (cycles, rows, packages) becomes the same table the column matrix gives', () => {
+  const payload = { format: 'vnx_api_service_price', data: {
+    id: 'tbl-x', updated_at: 5,
+    cycles: [{ id: 'c1', label: 'Month', badge: '' }, { id: 'c2', label: 'Year', badge: '-10%' }],
+    rows: [{ id: 'r1', label: 'Disk', desc: 'storage' }],
+    packages: [{ id: 'p1', name: 'Alpha', popular: true, description: 'd', note: 'n',
+      prices: [{ cycle: 'c1', regular: '100', sale: '90', total: '90', tag: '', promoText: '', code: '', link: '/a' }, { cycle: 'c2', regular: '1000', sale: '900', total: '900', tag: 't', promoText: 'p', code: 'X', link: '/b' }],
+      info: [{ row: 'r1', text: '10 GB', extra: 'x', icon: 'yes' }] }],
+  } };
+  const out = parseServicePriceApi(payload);
+  assert.equal(out.table.meta.table_id, 'tbl-x');
+  assert.deepEqual(out.table.cycles, [{ label: 'Month', badge: '' }, { label: 'Year', badge: '-10%' }]);
+  assert.deepEqual(out.table.rows, [{ label: 'Disk', desc: 'storage' }]);
+  const pkg = out.table.packages[0];
+  assert.equal(pkg.name, 'Alpha');
+  assert.deepEqual(pkg.prices[1], { regular: '1000', sale: '900', total: '900', tag: 't', promoText: 'p', code: 'X', special: '' });
+  assert.deepEqual(pkg.links, ['/a', '/b']);
+  assert.deepEqual(pkg.info[0], { text: '10 GB', extra: 'x', icon: 'yes' });
+  // the generic entry point takes it too, and the route's own envelope
+  assert.equal(parseAny(payload).table.packages.length, 1);
+  assert.equal(parseAny({ success: true, data: payload.data }).table.packages.length, 1);
+  assert.equal(parseServicePriceApi({ data: { cycles: [], packages: [] } }).error, 'empty-table');
+  assert.equal(parseServicePriceApi({}).error, 'missing-table');
+});
+
+test('info lines are read from each package when the table-wide rows are empty', () => {
+  const data = { id: 'tbl-y', cycles: [{ id: 'a', label: 'One' }], rows: [], packages: [
+    { id: 'p1', name: 'First', prices: [{ cycle: 'a', regular: '5', sale: '4', total: '4', link: '' }], info: [{ row: 's0', text: 'alpha', icon: 'i1' }, { row: 's1', text: 'beta', icon: 'i2' }] },
+    { id: 'p2', name: 'Second', prices: [{ cycle: 'a', regular: '9', sale: '8', total: '8', link: '' }], info: [{ row: 's0', text: 'gamma', icon: 'i3' }] },
+  ] };
+  const { table } = parseServicePriceApi({ data });
+  assert.deepEqual(table.packages.map((p) => p.info.map((i) => i.text)), [['alpha', 'beta'], ['gamma']]);
+  assert.equal(table.rows.length, 2);
+});

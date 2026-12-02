@@ -99,11 +99,20 @@ export function wrapSlides(tree, atId, slides) {
   const wrapper = {
     id: `${atId}:slides`, type: 'FRAME', name: 'Slides', visible: true,
     box: { ...node.box, w: Math.max(...slides.map((n) => n.box?.w ?? 0)), h: Math.max(...slides.map((n) => n.box?.h ?? 0)) },
-    sizing: { h: 'FIXED', v: 'FIXED' },
+    sizing: slides.every((n) => n.fluid) ? { h: 'FILL', v: 'HUG' } : { h: 'FIXED', v: 'FIXED' },
     layout: { mode: 'HORIZONTAL', wrap: false, gap: 0, padding: { top: 0, right: 0, bottom: 0, left: 0 }, primaryAlign: 'MIN', counterAlign: 'MIN' },
     place: node.place, constraints: node.constraints, clip: true, children: [],
   };
+  const maxW = Math.max(...slides.map((n) => n.box?.w ?? 0));
+  const maxH = Math.max(...slides.map((n) => n.box?.h ?? 0));
   for (const slide of slides) {
+    // A slide of floating blocks is a hand-placed frame: a narrower or shorter one sits in the middle of the slider, with its blocks moving along
+    if (slide.float && (slide.box.w < maxW || slide.box.h < maxH)) {
+      const dx = (maxW - slide.box.w) / 2;
+      const dy = (maxH - slide.box.h) / 2;
+      for (const c of slide.children ?? []) c.box = { ...c.box, x: (c.box?.x ?? 0) + dx, y: (c.box?.y ?? 0) + dy };
+      slide.box = { ...slide.box, w: maxW, h: maxH };
+    }
     slide.box = { ...slide.box, x: 0, y: 0 };
     slide.place = 'FLOW';
     delete slide.constraints;
@@ -139,18 +148,28 @@ async function renderSlide(ws, manifest, frame, position, { width: fitW } = {}) 
 // A slide that is a picture plus blocks drawn beside it (owner decision 2026-11-26: the floating badges of a carousel item stay part of that
 // item). `statics` names the Figma node whose visible children are the blocks. They are laid in a wrapping grid of `columns` and `gap`, above
 // the picture, and the picture is fitted to the slide width. A node already in this tree is moved into the slide; any other is fetched.
-export function gridCards(cards, { width, columns, gap }) {
+export function gridCards(cards, { width, columns, gap, cardHeight = null }) {
   const cardW = (width - (columns - 1) * gap) / columns;
-  const rowH = [];
-  cards.forEach((c, i) => { const r = Math.floor(i / columns); rowH[r] = Math.max(rowH[r] ?? 0, c.box?.h ?? 0); });
-  const height = rowH.reduce((a, b) => a + b, 0) + Math.max(0, rowH.length - 1) * gap;
-  for (const c of cards) {
-    c.box = { ...c.box, x: 0, y: 0, w: cardW };
-    c.sizing = { ...(c.sizing ?? {}), h: 'FIXED', v: 'FIXED' };
+  const rows = Math.ceil(cards.length / columns);
+  // every block has the same size: one width (the columns share the row) and one height (the drawn one, or the tallest block)
+  const cardH = cardHeight ?? Math.max(0, ...cards.map((c) => c.box?.h ?? 0));
+  // The phone frame draws its blocks centred, text included (tree.md "Quản lý rủi ro": primary CENTER, counter CENTER, text CENTER). Blocks that come from
+  // another frame, with another alignment, take that look so every block in the grid reads the same.
+  const centreText = (n) => {
+    if (n.type === 'TEXT' && n.text) n.text = { ...n.text, align: 'CENTER' };
+    for (const k of n.children ?? []) centreText(k);
+  };
+  cards.forEach((c, i) => {
+    if (c.layout) c.layout = { ...c.layout, mode: 'HORIZONTAL', primaryAlign: 'CENTER', counterAlign: 'CENTER' };
+    centreText(c);
+    c.box = { ...c.box, x: 0, y: 0, w: cardW, h: cardH };
+    c.sizing = { h: 'FILL', v: 'FILL' };
     c.place = 'FLOW';
+    c.gridCell = { col: i % columns, row: Math.floor(i / columns), colSpan: 1, rowSpan: 1 };
     delete c.constraints;
-  }
-  return { cardW, height };
+  });
+  const height = rows * cardH + Math.max(0, rows - 1) * gap;
+  return { cardW, cardH, rows, height };
 }
 
 // Floating blocks (statics.float): each block keeps the place Figma drew it at, measured from the picture's own corner. `chips` and `picture` are the
@@ -195,22 +214,29 @@ async function composeSlide(ws, tree, manifest, frame, position, width) {
     image.constraints = { horizontal: 'LEFT', vertical: 'TOP' };
     return {
       id: `${stamp(frame.nodeId)}slide`, type: 'FRAME', name: `Slide ${position}`, visible: true,
-      box: { x: 0, y: 0, w: image.box.w, h: image.box.h }, sizing: { h: 'FIXED', v: 'FIXED' }, place: 'FLOW',
+      box: { x: 0, y: 0, w: image.box.w, h: image.box.h }, sizing: { h: 'FIXED', v: 'FIXED' }, place: 'FLOW', float: true,
       children: [image, ...cards],
     };
   }
   if (!cards.length) throw new Error(`Không có khối nào trong ${statics.nodeId} để đặt trên slide.`);
-  const { height } = gridCards(cards, { width, columns, gap });
+  const { height, cardH, rows } = gridCards(cards, { width, columns, gap, cardHeight: statics.cardHeight ?? null });
   const space = statics.below ?? gap;
   const grid = {
     id: `${stamp(frame.nodeId)}grid`, type: 'FRAME', name: 'Khối tĩnh', visible: true,
-    box: { x: 0, y: 0, w: width, h: height }, sizing: { h: 'FIXED', v: 'HUG' }, place: 'FLOW',
-    layout: { mode: 'HORIZONTAL', wrap: true, gap, counterGap: gap, padding: { top: 0, right: 0, bottom: 0, left: 0 }, primaryAlign: 'MIN', counterAlign: 'MIN' },
+    box: { x: 0, y: 0, w: width, h: height }, sizing: { h: 'FILL', v: 'HUG' }, place: 'FLOW',
+    layout: {
+      mode: 'GRID', wrap: false, gap, columnGap: gap, rowGap: gap, columns: `repeat(${columns},minmax(0,1fr))`, rows: `repeat(${rows},minmax(${cardH}px,1fr))`,
+      columnCount: columns, rowCount: rows, padding: { top: 0, right: 0, bottom: 0, left: 0 }, primaryAlign: 'MIN', counterAlign: 'MIN',
+    },
     children: cards,
   };
+  // The slide takes the width of the slider, and so do the blocks and the picture (a phone frame drew 343px; a wider screen gives it more room)
+  image.sizing = { h: 'FILL', v: 'HUG' };
   return {
-    id: `${stamp(frame.nodeId)}slide`, type: 'FRAME', name: `Slide ${position}`, visible: true,
-    box: { x: 0, y: 0, w: width, h: height + space + image.box.h }, sizing: { h: 'FIXED', v: 'HUG' }, place: 'FLOW',
+    id: `${stamp(frame.nodeId)}slide`, type: 'FRAME', name: `Slide ${position}`, visible: true, fluid: true,
+    box: { x: 0, y: 0, w: width, h: height + space + image.box.h }, sizing: { h: 'FILL', v: 'HUG' }, place: 'FLOW',
+    // the slider gives every slide the height of the tallest one: the room a shorter slide leaves stays at the bottom, so the blocks of every slide
+    // sit at the same place when the slides change (owner 2026-12-02)
     layout: { mode: 'VERTICAL', wrap: false, gap: space, padding: { top: 0, right: 0, bottom: 0, left: 0 }, primaryAlign: 'MIN', counterAlign: 'MIN' },
     children: [grid, image],
   };

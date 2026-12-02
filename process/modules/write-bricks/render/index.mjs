@@ -140,7 +140,9 @@ function closesPopup(root, approved) {
 }
 
 function writeSliderLayout(node, settings) {
-  if (node.sizing.v !== 'FIXED') settings.autoHeight = true; // Bricks default is 50vh; a hugging Figma height is the content
+  // Bricks default is 50vh; a hugging Figma height is the content. Fluid slides (a tallest one sets the height) must not follow the slide in view.
+  const fluidSlides = (node.children ?? []).length > 0 && node.children.every((c) => c.fluid === true);
+  if (node.sizing.v !== 'FIXED' && !fluidSlides) settings.autoHeight = true;
   if (!node.layout) return;
   const pad = node.layout.padding;
   if (pad.top || pad.right || pad.bottom || pad.left) settings._padding = { top: px(pad.top), right: px(pad.right), bottom: px(pad.bottom), left: px(pad.left) };

@@ -192,7 +192,7 @@ class F2B_MCP_Tools {
 			),
 			array(
 				'name'        => 'get_compare_table',
-				'description' => 'Read one Comparison table. Requires VNX_Compare_Table_Store_Center on this site.',
+				'description' => 'Read one Comparison table. Needs the vietnix-center plugin with the Service Pricing tool on (or the old VNX_Compare_Table_Store_Center).',
 				'inputSchema' => array(
 					'type'       => 'object',
 					'properties' => array(
@@ -206,7 +206,7 @@ class F2B_MCP_Tools {
 			),
 			array(
 				'name'        => 'get_service_price',
-				'description' => 'Read one Service Pricing table as widget_data. Requires VNX_Service_Price_Store_Center on this site.',
+				'description' => 'Read one Service Pricing table. Needs the vietnix-center plugin with the Service Pricing tool on (returns the vnx_api/service-price shape), or the old VNX_Service_Price_Store_Center (widget_data).',
 				'inputSchema' => array(
 					'type'       => 'object',
 					'properties' => array(
@@ -285,9 +285,135 @@ class F2B_MCP_Tools {
 
 	// ---------------------------------------------------------------- tools
 
+	/**
+	 * The Service Pricing tool of the vietnix-center plugin keeps its tables in VNX_Price_Service_Table_Center and
+	 * VNX_Price_Compare_Table_Center (the same data its REST routes vnx_api/service-price and vnx_api/compare-table
+	 * read). They are loaded here the way those routes load them, so no api-key or IP whitelist is needed: this
+	 * runs inside the site.
+	 */
+	private static function load_vietnix_price_classes( $compare ) {
+		$class = $compare ? 'VNX_Price_Compare_Table_Center' : 'VNX_Price_Service_Table_Center';
+		if ( class_exists( $class ) ) {
+			return true;
+		}
+		if ( defined( 'VNX_PLUGIN_PATH_CENTER' ) ) {
+			$dir   = VNX_PLUGIN_PATH_CENTER . 'tools/inc/vietnix-service-price/';
+			$files = $compare
+				? array( 'class-compare-table-bricks.php', 'class-price-compare-table.php' )
+				: array( 'class-service-price-bricks.php', 'class-price-service-table.php' );
+			foreach ( $files as $file ) {
+				if ( is_readable( $dir . $file ) ) {
+					require_once $dir . $file;
+				}
+			}
+		}
+		return class_exists( $class );
+	}
+
+	private static function is_vietnix_table_id( $id ) {
+		return (bool) preg_match( '/^[a-z0-9][a-z0-9-]{0,59}$/', $id );
+	}
+
+	/** One price table as the vnx_api/service-price/{id} route returns it (cycles, rows, visible packages with prices and info). */
+	private static function vietnix_service_price( $id ) {
+		$table = VNX_Price_Service_Table_Center::bricks_table( $id );
+		if ( ! $table ) {
+			return new WP_Error( 'missing-table', 'Price table not found.' );
+		}
+		$cycles = array();
+		foreach ( array_values( $table['cycles'] ) as $i => $c ) {
+			$cycles[] = array(
+				'position' => $i + 1,
+				'id'       => $c['id'],
+				'label'    => (string) $c['label'],
+				'badge'    => (string) $c['badge'],
+				'popular'  => ! empty( $c['popular'] ),
+				'months'   => $c['months'] === '' ? null : (int) $c['months'],
+			);
+		}
+		$rows = array();
+		foreach ( array_values( $table['rows'] ) as $i => $r ) {
+			$rows[] = array(
+				'position' => $i + 1,
+				'id'       => $r['id'],
+				'label'    => (string) $r['label'],
+				'desc'     => (string) $r['desc'],
+			);
+		}
+		$visible  = array_values(
+			array_filter(
+				$table['packages'],
+				function ( $p ) {
+					return empty( $p['hidden'] );
+				}
+			)
+		);
+		$packages = array();
+		foreach ( $visible as $i => $p ) {
+			$prices = array();
+			foreach ( $table['cycles'] as $c ) {
+				$pr       = $p['prices'][ $c['id'] ] ?? array();
+				$prices[] = array(
+					'cycle'     => $c['id'],
+					'regular'   => $pr['regular'] ?? '',
+					'sale'      => $pr['sale'] ?? '',
+					'total'     => VNX_Price_Service_Table_Center::total_of( $pr, $c ),
+					'saving'    => VNX_Price_Service_Table_Center::saving_of( $pr, $c ),
+					'tag'       => (string) ( $pr['tag'] ?? '' ),
+					'promoText' => (string) ( $pr['promoText'] ?? '' ),
+					'code'      => (string) ( $pr['code'] ?? '' ),
+					'link'      => (string) ( $p['links'][ $c['id'] ] ?? '' ),
+				);
+			}
+			$info = array();
+			foreach ( $p['rows'] ?? $table['rows'] as $r ) {
+				$v      = $p['info'][ $r['id'] ] ?? array();
+				$info[] = array(
+					'row'   => $r['id'],
+					'label' => (string) ( $r['label'] ?? '' ),
+					'desc'  => (string) ( $r['desc'] ?? '' ),
+					'text'  => (string) ( $v['text'] ?? '' ),
+					'extra' => (string) ( $v['extra'] ?? '' ),
+					'icon'  => (string) ( $v['icon'] ?? '' ),
+				);
+			}
+			$packages[] = array(
+				'position'    => $i + 1,
+				'id'          => $p['id'],
+				'pid'         => (int) ( $p['pid'] ?? 0 ),
+				'name'        => (string) $p['name'],
+				'popular'     => ! empty( $p['popular'] ),
+				'description' => (string) ( $p['description'] ?? '' ),
+				'specsTitle'  => (string) ( $p['specsTitle'] ?? '' ),
+				'note'        => (string) ( $p['note'] ?? '' ),
+				'prices'      => $prices,
+				'info'        => $info,
+			);
+		}
+		return array(
+			'format' => 'vnx_api_service_price',
+			'data'   => array(
+				'id'              => $table['id'],
+				'name'            => (string) $table['name'],
+				'updated_at'      => (int) ( $table['updated_at'] ?? 0 ),
+				'hidden_packages' => count( $table['packages'] ) - count( $visible ),
+				'cycles'          => $cycles,
+				'rows'            => $rows,
+				'packages'        => $packages,
+			),
+		);
+	}
+
 	private static function get_service_price( array $args ) {
 		if ( ! class_exists( 'VNX_Service_Price_Store_Center' ) ) {
-			return new WP_Error( 'missing-store', 'Service price store is not on this site.' );
+			if ( ! self::load_vietnix_price_classes( false ) ) {
+				return new WP_Error( 'missing-store', 'Service price store is not on this site.' );
+			}
+			$id = isset( $args['id'] ) ? (string) $args['id'] : '';
+			if ( ! self::is_vietnix_table_id( $id ) ) {
+				return new WP_Error( 'bad-id', 'Invalid price table id.' );
+			}
+			return self::vietnix_service_price( $id );
 		}
 		$id = isset( $args['id'] ) ? (string) $args['id'] : '';
 		if ( ! VNX_Service_Price_Store_Center::is_valid_id( $id ) ) {
@@ -301,14 +427,17 @@ class F2B_MCP_Tools {
 	}
 
 	private static function get_compare_table( array $args ) {
-		if ( ! class_exists( 'VNX_Compare_Table_Store_Center' ) ) {
+		// Old store class when it is on the site, else the vietnix-center plugin's tables (what vnx_api/compare-table reads).
+		$legacy = class_exists( 'VNX_Compare_Table_Store_Center' );
+		if ( ! $legacy && ! self::load_vietnix_price_classes( true ) ) {
 			return new WP_Error( 'missing-store', 'Compare table store is not on this site.' );
 		}
 		$id = isset( $args['id'] ) ? (string) $args['id'] : '';
-		if ( ! VNX_Compare_Table_Store_Center::is_valid_id( $id ) ) {
+		if ( $legacy ? ! VNX_Compare_Table_Store_Center::is_valid_id( $id ) : ! self::is_vietnix_table_id( $id ) ) {
 			return new WP_Error( 'bad-id', 'Invalid comparison table id.' );
 		}
-		$table = VNX_Compare_Table_Store_Center::get_table( $id );
+		$marks = $legacy ? VNX_Compare_Table_Store_Center::MARKS : VNX_Price_Compare_Table_Center::MARKS;
+		$table = $legacy ? VNX_Compare_Table_Store_Center::get_table( $id ) : VNX_Price_Compare_Table_Center::bricks_table( $id );
 		if ( ! $table ) {
 			return new WP_Error( 'missing-table', 'Comparison table not found.' );
 		}
@@ -341,7 +470,7 @@ class F2B_MCP_Tools {
 					$values[] = array(
 						'package' => $package['id'],
 						'value'   => $value,
-						'type'    => in_array( $value, VNX_Compare_Table_Store_Center::MARKS, true ) ? $value : ( $value === '' ? 'empty' : 'text' ),
+						'type'    => in_array( $value, $marks, true ) ? $value : ( $value === '' ? 'empty' : 'text' ),
 					);
 				}
 				$rows[] = array(
@@ -354,7 +483,7 @@ class F2B_MCP_Tools {
 			$groups[] = array(
 				'id'    => $group['id'],
 				'label' => (string) $group['label'],
-				'icon'  => VNX_Compare_Table_Store_Center::image_url( $group['icon'] ?? '' ),
+				'icon'  => $legacy ? VNX_Compare_Table_Store_Center::image_url( $group['icon'] ?? '' ) : (string) ( $group['icon'] ?? '' ),
 				'rows'  => $rows,
 			);
 		}

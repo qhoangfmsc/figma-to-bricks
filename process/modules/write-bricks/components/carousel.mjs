@@ -244,7 +244,24 @@ function writeCarouselMotion(s, slides, det) {
   Object.assign(s, { type: one ? 'slide' : 'loop', focus: 0, perMove: 1, start: 0 });
 }
 
-function writeCarouselStage(s, node, slides) {
+// Slides that take the width of the slider and the height of their content (a phone build: blocks above, a picture that keeps its proportion below)
+// do not have one height: it follows the width. Fixing it, or letting the track follow the slide in view, makes the page jump on every change.
+// The slider takes the height of its tallest slide (the list stretches its items) and a shorter slide keeps its content at the top.
+export const isFluidSlides = (slides) => slides.length > 0 && slides.every((slide) => slide.fluid === true);
+
+export function writeCarouselStage(s, node, slides) {
+  if (isFluidSlides(slides)) {
+    // No height at all becomes an inline 50vh on every slide, so the height is said outright: auto, and the css below wins over that inline value.
+    s.height = 'auto';
+    delete s.autoHeight;
+    s._height = 'auto';
+    s._overflow = 'visible';
+    addCustomCss(s, 'overflow: visible;');
+    addCustomCss(s, 'overflow: hidden;', ' .splide__track');
+    addCustomCss(s, 'display: flex; align-items: stretch !important;', ' .splide__list');
+    addCustomCss(s, 'position: relative; overflow: hidden; width: 100%; flex: 0 0 100%; height: auto !important;', ' .splide__list > *');
+    return;
+  }
   const fitted = fitSlides(slides);
   const stageW = Math.max(node.box?.w ?? 0, fitted.w);
   const stageH = Math.max(node.box?.h ?? 0, fitted.h);

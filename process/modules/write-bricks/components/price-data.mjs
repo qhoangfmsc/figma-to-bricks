@@ -1,5 +1,5 @@
 import { PartKind, isKind } from '../../recognize-parts/kinds.mjs';
-// Service Pricing widget_data, the column matrix VNX_Service_Price_Store_Center::widget_data returns.
+// Service Pricing table of the vietnix-center plugin: either the column matrix (VNX_Service_Price_Store_Center::widget_data) or { cycles, rows, packages } (vnx_api/service-price/{id}, see parseServicePriceApi below).
 // Sections are the three cells in column A that contain "*". Cell parts are split on "|".
 // The words of a table are data. They are not a detection rule.
 
@@ -16,10 +16,41 @@ function columnsOf(data) {
   return data.map((col) => (Array.isArray(col) ? col.map((cell) => (cell == null ? '' : String(cell))) : []));
 }
 
+// The vietnix-center plugin's Service Pricing tool returns one table as { cycles, rows, packages } (its REST route vnx_api/service-price/{id}, the
+// data of the f2b-mcp get_service_price tool). Either the route's own envelope { success, data } or the tool's { format, data } is accepted.
+// It is mapped to the same table the column matrix gives, so everything after this reads one shape.
+export function parseServicePriceApi(payload) {
+  const d = payload?.data;
+  if (!d || typeof d !== 'object' || Array.isArray(d) || !Array.isArray(d.cycles) || !Array.isArray(d.packages)) return { error: 'missing-table' };
+  const cycles = d.cycles.map((c) => ({ label: norm(c.label), badge: norm(c.badge) })).filter((c) => c.label);
+  // The info lines live on each package (the table-wide `rows` can be empty). The widest package gives the rows.
+  const longest = d.packages.reduce((best, p) => ((p.info ?? []).length > best.length ? p.info : best), d.rows ?? []);
+  const rows = longest.map((r) => ({ label: norm(r.label), desc: norm(r.desc) }));
+  const cycleIds = d.cycles.filter((c) => norm(c.label)).map((c) => c.id);
+  const packages = d.packages.filter((p) => norm(p.name)).map((p) => {
+    const priceOf = new Map((p.prices ?? []).map((x) => [x.cycle, x]));
+    return {
+      name: norm(p.name),
+      prices: cycleIds.map((id) => {
+        const x = priceOf.get(id) ?? {};
+        return { regular: String(x.regular ?? ''), sale: String(x.sale ?? ''), total: String(x.total ?? ''), tag: String(x.tag ?? ''), promoText: String(x.promoText ?? ''), code: String(x.code ?? ''), special: '' };
+      }),
+      links: cycleIds.map((id) => norm(priceOf.get(id)?.link)),
+      info: (p.info ?? []).map((x) => ({ text: String(x.text ?? ''), extra: String(x.extra ?? ''), icon: String(x.icon ?? '') })),
+      popular: p.popular === true,
+      description: norm(p.description),
+      note: norm(p.note),
+    };
+  });
+  if (!cycles.length || !packages.length) return { error: 'empty-table' };
+  return { table: { meta: { table_id: norm(d.id), unit: '', button: '', updated_at: Number(d.updated_at ?? 0) }, cycles, rows, packages } };
+}
+
 /**
  * @returns {{ table: object } | { error: string }}
  */
 export function parseWidgetData(payload) {
+  if (payload && !Array.isArray(payload.data) && payload.data && Array.isArray(payload.data.cycles)) return parseServicePriceApi(payload);
   if (!payload || payload.status !== true || !Array.isArray(payload.data)) return { error: 'missing-table' };
   const cols = columnsOf(payload.data);
   const marks = [];
