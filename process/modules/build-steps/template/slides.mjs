@@ -153,21 +153,51 @@ export function gridCards(cards, { width, columns, gap }) {
   return { cardW, height };
 }
 
+// Floating blocks (statics.float): each block keeps the place Figma drew it at, measured from the picture's own corner. `chips` and `picture` are the
+// absolute corners of the frame that holds the blocks and of the frame the picture is rendered from; a block's own x and y are inside its frame.
+export function floatCards(cards, { chips, picture }) {
+  const dx = (chips?.absX ?? 0) - (picture?.absX ?? 0);
+  const dy = (chips?.absY ?? 0) - (picture?.absY ?? 0);
+  for (const c of cards) {
+    c.box = { ...c.box, x: dx + (c.box?.x ?? 0), y: dy + (c.box?.y ?? 0) };
+    c.place = 'ABSOLUTE';
+    c.constraints = { horizontal: 'LEFT', vertical: 'TOP' };
+  }
+  return cards;
+}
+
 async function composeSlide(ws, tree, manifest, frame, position, width) {
   const { statics } = frame;
   const columns = statics.columns ?? 2;
   const gap = statics.gap ?? 8;
-  const image = await renderSlide(ws, manifest, frame, position, { width });
+  const image = await renderSlide(ws, manifest, frame, position, statics.float ? {} : { width });
   let cards;
+  let chipsBox = null;
   const held = dig(tree, statics.nodeId);
   if (held?.parent) {
     cards = visible(held.node);
+    chipsBox = held.node.box;
     held.parent.children.splice(held.index, 1);
   } else {
     const dest = join(ws.dir, 'slides-src', safeId(statics.nodeId));
     const source = await fetchSideTree(statics.url, dest);
     cards = visible(source).map((n) => prefixSlide(n, statics.nodeId));
+    chipsBox = source.box;
     copyAssets(dest, ws);
+  }
+  if (statics.float) {
+    if (!cards.length) throw new Error(`Không có khối nào trong ${statics.nodeId} để đặt trên slide.`);
+    const pictureHeld = dig(tree, frame.nodeId);
+    const pictureBox = pictureHeld ? pictureHeld.node.box : (await fetchSideTree(frame.url, join(ws.dir, 'slides-src', safeId(frame.nodeId)))).box;
+    floatCards(cards, { chips: chipsBox, picture: pictureBox });
+    image.box = { ...image.box, x: 0, y: 0 };
+    image.place = 'ABSOLUTE';
+    image.constraints = { horizontal: 'LEFT', vertical: 'TOP' };
+    return {
+      id: `${stamp(frame.nodeId)}slide`, type: 'FRAME', name: `Slide ${position}`, visible: true,
+      box: { x: 0, y: 0, w: image.box.w, h: image.box.h }, sizing: { h: 'FIXED', v: 'FIXED' }, place: 'FLOW',
+      children: [image, ...cards],
+    };
   }
   if (!cards.length) throw new Error(`Không có khối nào trong ${statics.nodeId} để đặt trên slide.`);
   const { height } = gridCards(cards, { width, columns, gap });

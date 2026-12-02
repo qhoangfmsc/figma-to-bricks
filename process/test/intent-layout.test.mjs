@@ -37,7 +37,7 @@ test('a row of one icon and one label is a row: it never wraps or stacks', () =>
   assert.doesNotMatch(css(template, 'bar'), /flex-wrap|flex-direction/);
 });
 
-test('a text block beside a wide picture is a split, text basis is capped', () => {
+test('a text block beside a wide picture is a split, its floor is the drawn width', () => {
   const template = { content: sec(
     el('hero', 'root', 'block', { _display: 'flex', _direction: 'row', _columnGap: '48px', _width: '1100px' }),
     el('copy', 'hero', 'block', { _display: 'flex', _direction: 'column', _width: '520px' }),
@@ -47,7 +47,7 @@ test('a text block beside a wide picture is a split, text basis is capped', () =
   ) };
   assert.equal(classify(template).kind.get('hero'), 'split');
   fitIntent(template, { frameWidth: 1280 });
-  assert.match(css(template, 'copy'), /flex: 0 1 520px; width: auto; min-width: min\(360px, 100%\)/);
+  assert.match(css(template, 'copy'), /flex: 0 1 520px; width: auto; min-width: min\(520px, 100%\)/);
   assert.match(css(template, 'hero'), /flex-wrap: wrap/);
 });
 
@@ -106,44 +106,7 @@ test('a scroll row is left alone', () => {
   assert.doesNotMatch(css(template, 'clip'), /flex-wrap/);
 });
 
-import { safeTargets, applySafe } from '../modules/breakpoints/intent/safe.mjs';
 import { stepOpenBreakpoints } from '../modules/breakpoints/intent/index.mjs';
-
-test('safe mode: the box that holds the offender falls back, a component is never the target', () => {
-  const content = sec(
-    el('hold', 'root', 'block', { _display: 'flex', _direction: 'row' }),
-    el('kid', 'hold', 'block', { _width: '700px' }),
-    el('acc', 'root', 'accordion-nested', {}),
-    el('row2', 'acc', 'block', {}),
-  );
-  const t = safeTargets([
-    { kind: 'overflow', id: 'kid', host: 'hold', detail: 'x', width: 1024 },
-    { kind: 'overlap', id: 'row2', host: 'acc', detail: 'y' },
-  ], content);
-  assert.deepEqual([...t.keys()], ['hold']);
-});
-
-test('safe mode: a squeezed text sends its row to a column, not the box around the text', () => {
-  const content = sec(
-    el('rowx', 'root', 'block', { _display: 'flex', _direction: 'row' }),
-    el('boxx', 'rowx', 'block', {}),
-  );
-  const t = safeTargets([{ kind: 'tall', id: 'tx', host: 'boxx', rowHost: 'rowx', detail: 'z' }], content);
-  assert.deepEqual([...t.keys()], ['rowx']);
-});
-
-test('safe mode writes one column and plain children, once', () => {
-  const template = { content: sec(
-    el('hold', 'root', 'block', { _display: 'flex', _direction: 'row', _width: '900px' }),
-    el('kid', 'hold', 'block', { _position: 'static', _width: '700px' }),
-  ) };
-  applySafe(template, ['hold'], 1279);
-  applySafe(template, ['hold'], 1279);
-  const c = css(template, 'hold');
-  assert.equal(c.split('/*i:safe:hold*/').length, 2);
-  assert.match(c, /flex-direction: column; flex-wrap: nowrap/);
-  assert.match(c, /#brxe-kid \{ position: static/);
-});
 
 test('open breakpoints step type and spacing down; a pasted frame keeps its own', () => {
   const mk = () => ({ content: sec(el('h', 'root', 'heading', { _typography: { 'font-size': '72px', 'line-height': '80px' }, _padding: { top: '96px', left: '96px', right: '96px', bottom: '96px' } })) });
@@ -216,19 +179,6 @@ test('a fixed width with a drawn cap keeps the cap and never passes its parent',
   assert.match(css(template, 'col'), /max-width: min\(1440px, 100%\)/);
 });
 
-test('safe mode leaves an absolute backdrop in place and frees an absolute text block', () => {
-  const template = { content: sec(
-    el('hold', 'root', 'block', { _display: 'flex', _direction: 'row' }),
-    el('back', 'hold', 'block', { _position: 'absolute', _width: '900px' }),
-    el('note', 'hold', 'block', { _position: 'absolute', _width: '300px' }),
-    el('nt', 'note', 'text-basic', {}),
-  ) };
-  applySafe(template, ['hold'], 1279);
-  const c = css(template, 'hold');
-  assert.doesNotMatch(c, /#brxe-back/);
-  assert.match(c, /#brxe-note \{ position: static/);
-});
-
 test('a pinned box with a left offset cannot pass the right edge of its host', () => {
   const template = { content: sec(
     el('host', 'root', 'block', { _display: 'flex', _direction: 'column', _position: 'relative' }),
@@ -256,7 +206,7 @@ test('a box whose text is pinned keeps its drawn height; a flow text box grows o
   ) };
   fitIntent(template, { frameWidth: 2284 });
   assert.doesNotMatch(css(template, 'art'), /height: auto/);
-  assert.match(css(template, 'card'), /@media \(max-width: 1279px\) \{ #brxe-card \{ height: auto/);
+  assert.match(css(template, 'card'), /@media \(max-width: 1024px\) \{ #brxe-card \{ height: auto/);
 });
 
 test('price table contract: the package row wraps and its looped cards keep the drawn width while they fit', () => {
@@ -277,28 +227,6 @@ test('an unwrapped text (nowrap) may wrap under the frame width, a button keeps 
   fitIntent(template, { frameWidth: 1280 });
   assert.match(css(template, 't'), /white-space: normal/);
   assert.doesNotMatch(css(template, 'b'), /white-space/);
-});
-
-test('safe mode: a pinned picture joins the column, a pinned backdrop stays', () => {
-  const template = { content: sec(
-    el('hold', 'root', 'block', { _display: 'flex', _direction: 'row' }),
-    el('back', 'hold', 'block', { _position: 'absolute', _width: '900px' }),
-    el('shot', 'hold', 'block', { _position: 'absolute', _width: '300px', _height: '200px' }),
-    el('im', 'shot', 'image', {}),
-  ) };
-  applySafe(template, ['hold'], 1279);
-  const c = css(template, 'hold');
-  assert.doesNotMatch(c, /#brxe-back/);
-  assert.match(c, /#brxe-shot \{ position: static/);
-});
-
-test('safe mode holds only up to the width above the one that broke', () => {
-  const template = { content: sec(
-    el('hold', 'root', 'block', { _display: 'flex', _direction: 'row', _width: '900px' }),
-    el('kid', 'hold', 'block', { _width: '700px' }),
-  ) };
-  applySafe(template, { hold: 1279 }, 2283);
-  assert.match(css(template, 'hold'), /@media \(max-width: 1279px\) \{ #brxe-hold \{ flex-direction: column/);
 });
 
 // Two ranges (owner's decision 2026-11-30): tablet and below follow the phone design, laptop and up follow the desktop design.
@@ -424,4 +352,115 @@ test('a table of subgrid columns keeps its column widths and its box scrolls sid
   assert.equal(kinds.grid, 'table');
   assert.match(css(template, 'grid'), /max-width: 652px\) \{ body #brxe-grid \{ min-width: 600px; grid-template-columns: 200px 210px 190px/);
   assert.match(css(template, 'frame'), /body #brxe-frame \{ overflow-x: auto/);
+});
+
+test('a piece Figma drew without a px width (HUG or FILL) gets no flex-basis and no floor', () => {
+  const template = { content: sec(
+    el('line', 'root', 'block', { _display: 'flex', _direction: 'row', _columnGap: '30px', _width: '900px' }),
+    el('icon', 'line', 'block', { _width: 'auto', _flexShrink: 0, _display: 'flex', _direction: 'column' }),
+    el('iconlabel', 'icon', 'text-basic', {}),
+    el('body', 'line', 'block', { _width: 'auto', _flexGrow: 1, _flexShrink: 1, _display: 'flex', _direction: 'column' }),
+    el('bodyh', 'body', 'heading', {}),
+    el('side', 'line', 'block', { _width: '340px', _flexGrow: 0, _display: 'flex', _direction: 'column' }),
+    el('sideh', 'side', 'heading', {}),
+  ) };
+  fitIntent(template, { frameWidth: 1280 });
+  for (const id of ['icon', 'body']) {
+    assert.doesNotMatch(css(template, id), /flex: [\d.]+ [\d.]+ \d+px/);
+    assert.doesNotMatch(css(template, id), /min-width: min\(/);
+  }
+  // the piece with a drawn width keeps it
+  assert.match(css(template, 'side'), /flex: 0 1 340px/);
+});
+
+test('a FILL piece (grow) that measured a px width keeps its grow and gets no basis', () => {
+  const template = { content: sec(
+    el('bar', 'root', 'block', { _display: 'flex', _direction: 'row', _columnGap: '14px', _width: '800px' }),
+    el('left', 'bar', 'block', { _width: '250px', _flexGrow: 0, _display: 'flex', _direction: 'column' }),
+    el('leftt', 'left', 'text-basic', {}),
+    el('fill', 'bar', 'block', { _width: '536px', _flexGrow: 1, _flexShrink: 1, _display: 'flex', _direction: 'column' }),
+    el('fillt', 'fill', 'text-basic', {}),
+  ) };
+  fitIntent(template, { frameWidth: 1280 });
+  assert.doesNotMatch(css(template, 'fill'), /flex: [\d.]+ [\d.]+ \d+px/);
+  assert.doesNotMatch(css(template, 'fill'), /min-width: min\(/);
+});
+
+
+test('a hugged box that holds a fixed-width child may not pass its parent', () => {
+  const template = { content: sec(
+    el('wrap', 'root', 'block', { _display: 'flex', _direction: 'column', _width: 'auto', _alignItems: 'center' }),
+    el('inner', 'wrap', 'block', { _display: 'flex', _direction: 'column', _width: '860px' }),
+    el('t', 'inner', 'text-basic', { _width: '860px' }),
+  ) };
+  fitIntent(template, { frameWidth: 1280 });
+  assert.match(css(template, 'wrap'), /#brxe-wrap \{[^}]*max-width: 100%/);
+  // a box with no fixed child under it keeps no clamp
+  const plain = { content: sec(
+    el('w2', 'root', 'block', { _display: 'flex', _direction: 'column', _width: 'auto' }),
+    el('t2', 'w2', 'text-basic', {}),
+  ) };
+  fitIntent(plain, { frameWidth: 1280 });
+  assert.doesNotMatch(css(plain, 'w2'), /max-width: 100%/);
+});
+
+test('an element the phone frame drew is not stepped down in the compact range, one it did not draw is', () => {
+  const template = { content: sec(
+    el('hd', 'root', 'heading', { _typography: { 'font-size': '30px', 'line-height': '40px' }, _padding: { top: '24px', right: '0px', bottom: '24px', left: '48px' } }),
+    el('ft', 'root', 'heading', { _typography: { 'font-size': '30px', 'line-height': '40px' }, _padding: { top: '24px', right: '0px', bottom: '24px', left: '48px' } }),
+  ) };
+  stepOpenBreakpoints(template, { keep: ['mobile_portrait'], drawn: new Set(['hd']) });
+  const get = (id) => template.content.find((e) => e.id === id).settings;
+  // drawn by the phone frame: no tablet or landscape step, so the phone's own numbers hold
+  assert.equal(get('hd')['_typography:tablet_portrait'], undefined);
+  assert.equal(get('hd')['_padding:mobile_landscape'], undefined);
+  // not drawn: stepped at every breakpoint
+  assert.ok(get('ft')['_typography:mobile_landscape']);
+  assert.ok(get('ft')['_padding:tablet_portrait']);
+});
+
+test('a pinned box wider than the window plus gutters shrinks with its column instead of sliding off the screen', () => {
+  const template = { content: [
+    el('top', 0, 'section', { _display: 'flex', _direction: 'column', _alignItems: 'center', _width: '100%' }),
+    el('host', 'top', 'block', { _width: '1100px', _position: 'relative' }),
+    el('rule', 'host', 'block', { _position: 'absolute', _left: '8px', _top: '30px', _width: '1100px', _height: '3px' }),
+  ] };
+  // frame 2000 wide, the rule drawn at x 450..1550: 450 + 1100 - 1000 = 550 past the centre, +16 gutter = 566
+  fitIntent(template, { frameWidth: 2000, coveredUntil: 991, drawn: new Set(['top', 'host', 'rule']), anchors: new Map([['rule', { x: 450, w: 1100 }]]) });
+  // it needs 1100 + 32 = 1132 of window to keep its size: under that it takes its column's width (no slide), not only in the compact range
+  assert.match(css(template, 'rule'), /@media \(max-width: 1131px\) \{ #brxe-rule \{ max-width: calc\(100% - 8px\)/);
+  assert.doesNotMatch(css(template, 'rule'), /\(min-width: 992px\) \{ #brxe-rule \{ left: calc/);
+});
+
+test('boxes pinned side by side inside a host scale the host down in steps instead of sliding over each other', () => {
+  const template = { content: [
+    el('top', 0, 'section', { _display: 'flex', _direction: 'column', _alignItems: 'center', _width: '100%' }),
+    el('host', 'top', 'block', { _width: '1000px', _position: 'relative' }),
+    el('one', 'host', 'block', { _position: 'absolute', _left: '0px', _top: '0px', _width: '300px', _height: '200px' }),
+    el('two', 'host', 'block', { _position: 'absolute', _left: '350px', _top: '0px', _width: '300px', _height: '200px' }),
+    el('three', 'host', 'block', { _position: 'absolute', _left: '700px', _top: '0px', _width: '300px', _height: '200px' }),
+  ] };
+  fitIntent(template, { frameWidth: 1800, coveredUntil: 991, drawn: new Set(['top', 'host', 'one', 'two', 'three']), anchors: new Map([['three', { x: 1200, w: 300 }]]) });
+  // the host needs 1000 + 32 = 1032 of window: from 992 the host zooms to what the window holds, never more than that
+  assert.match(css(template, 'host'), /@media \(max-width: 1023px\) and \(min-width: 992px\) \{ body #brxe-host \{ zoom: 0\.96; \}/);
+  assert.match(css(template, 'host'), /@media \(max-width: 1031px\) and \(min-width: 1024px\) \{ body #brxe-host \{ zoom: 0\.992; \}/);
+  // no slide rule on a pinned card, and no host-width guard in the wide range
+  assert.doesNotMatch(css(template, 'three'), /50vw/);
+  assert.doesNotMatch(css(template, 'three'), /\(max-width: 1799px\) \{ #brxe-three \{ max-width: calc/);
+});
+
+test('a host that fills its parent is scaled by the width Figma drew it at', () => {
+  const template = { content: [
+    el('top', 0, 'section', { _display: 'flex', _direction: 'column', _alignItems: 'center', _width: '100%' }),
+    el('host', 'top', 'block', { _width: '100%', _position: 'relative' }),
+    el('one', 'host', 'block', { _position: 'absolute', _left: '0px', _top: '0px', _width: '250px', _height: '120px' }),
+    el('two', 'host', 'block', { _position: 'absolute', _left: '300px', _top: '0px', _width: '250px', _height: '120px' }),
+  ] };
+  fitIntent(template, { frameWidth: 1600, coveredUntil: 991, drawn: new Set(['top', 'host', 'one', 'two']), anchors: new Map([['host', { x: 400, w: 800 }]]) });
+  // drawn 800 wide: it needs 832 of window, so 992 and up need no scaling at all
+  assert.doesNotMatch(css(template, 'host'), /zoom/);
+  const wide = { content: structuredClone(template.content) };
+  wide.content.forEach((e) => { delete e.settings._cssCustom; });
+  fitIntent(wide, { frameWidth: 1600, coveredUntil: 991, drawn: new Set(['top', 'host', 'one', 'two']), anchors: new Map([['host', { x: 300, w: 1100 }]]) });
+  assert.match(css(wide, 'host'), /@media \(max-width: 1023px\) and \(min-width: 992px\) \{ body #brxe-host \{ zoom: 0\.872; \}/);
 });

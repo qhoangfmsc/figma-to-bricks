@@ -21,6 +21,7 @@ import { settleMeasuredRows } from '../visual-check/settle.mjs';
 import { computeStates, fingerprintOf, frameDone, summarize } from '../common/node-state.mjs';
 import { download, getRenders } from '../read-figma/api.mjs';
 import { screensToProve } from '../breakpoints/phone.mjs';
+import { frameCoverage } from '../visual-check/coverage.mjs';
 import { need, requireSiteEnv } from '../common/env.mjs';
 
 // View on frontend is the template path plus bricks_preview. The host is the WP_URL in .env.
@@ -332,6 +333,26 @@ export async function verifyStep(urlOrDir, { tol = 1, cross = true } = {}) {
     summary.push({ key: f.key, total: rows.length, bad: bad.length, tiers });
   }
   for (const [k, e] of Object.entries(result.engines)) console.log(`  [${k}] ${e.error ? `error ${e.error.slice(0, 80)}` : `vs chromium ${Math.round(e.mean * 100) / 100}/255 · scroll ${e.overflow.over ? 'YES' : 'no'} · covered ${e.covered}`}`);
+  // Coverage: every text a frame draws must be visible in the render at that frame's width. A box check cannot see a node that was never built or
+  // is hidden at this width. For a breakpoint frame the usual cause is a group the code did not pair; responsive.json `whole: true` builds the frame by itself.
+  for (const f of frames) {
+    const cov = await frameCoverage({ tree: f.tree, url, rootId: rootOf(f) });
+    console.log(`  [${f.key} coverage @${Math.round(f.tree.box.w)}px] ${cov.total - cov.missing.length}/${cov.total} texts visible`);
+    if (!cov.missing.length) continue;
+    anyBad = true;
+    const hint = f.key === 'base' ? '' : `Try \`whole: true\` on this variant in responsive.json (the frame is built by itself, not paired), build again and compare.`;
+    for (const x of cov.missing.slice(0, 10)) console.log(`    ✗ text not visible: [${x.node}] "${x.text.slice(0, 50)}"`);
+    const rows = cov.missing.map((x) => ({ label: `${x.node} text`, check: 'visible text', want: `"${x.text.slice(0, 60)}"`, got: 'not visible', ok: false, tier: 1 }));
+    const j = ws.readJson(`verify${f.suffix}.json`, { bad: [], tiers: { 1: 0, 2: 0, 3: 0, 4: 0 } });
+    j.bad = [...(j.bad ?? []), ...rows];
+    j.tiers ??= { 1: 0, 2: 0, 3: 0, 4: 0 };
+    j.tiers[1] = (j.tiers[1] ?? 0) + rows.length;
+    j.verdict = 'FAIL';
+    j.coverage = { total: cov.total, missing: cov.missing };
+    ws.writeJson(`verify${f.suffix}.json`, j);
+    const note = ['', '## Content not visible at this width', '', `${cov.missing.length} of ${cov.total} texts Figma draws in this frame are not visible in the render.${hint ? ' ' + hint : ''}`, '', '| tier | node | Figma text | rendered |', '|---|---|---|---|', ...rows.map((r, i) => `| 1 blocker | ${cov.missing[i].node} | ${r.want} | not visible |`), ''].join('\n');
+    writeFileSync(ws.file(`verify${f.suffix}.md`), readFileSync(ws.file(`verify${f.suffix}.md`), 'utf8') + note);
+  }
   const fitBad = [];
   for (const s of prove) {
     const r = result.frames[`fit-${s.width}`];

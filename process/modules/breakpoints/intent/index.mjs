@@ -18,8 +18,8 @@
 // because it cannot change a look that already fits.
 // See process/docs/INTENT-LAYOUT.md for the conventions.
 import { applyCompareTablet } from '../../write-bricks/components/compare-table.mjs';
-import { applySafe } from './safe.mjs';
 import { componentContracts } from './contracts.mjs';
+import { LAPTOP_MAX } from './audit.mjs';
 import { SPACE_STEP, TYPE_STEP, scaleSides, scaleType } from '../phone.mjs';
 
 const px = (v) => (typeof v === 'string' && v.endsWith('px') ? parseFloat(v) : null);
@@ -103,7 +103,7 @@ const mark = (id, tag) => `/*i:${tag}:${id}*/`;
 
 // frameWidth: the Figma frame width, the cap of every rule. coveredUntil: widest width a pasted frame drew
 // (0 when none). Returns the class of every container, for intent.json.
-export function fitIntent(template, { frameWidth, coveredUntil = 0, keep = [], safe = {}, drawn = null, anchors = null, phoneWidth = null } = {}) {
+export function fitIntent(template, { frameWidth, coveredUntil = 0, keep = [], drawn = null, anchors = null, phoneWidth = null } = {}) {
   const cap = Math.floor(Number(frameWidth) || 0) - 1;
   const content = template.content ?? [];
   if (cap < 1 || !content.length) return { kinds: {} };
@@ -111,18 +111,42 @@ export function fitIntent(template, { frameWidth, coveredUntil = 0, keep = [], s
   const { kind, kids, byId, flow, picture, hasText } = model;
   const under = `@media (max-width: ${cap}px)`;
   const open = band(cap, coveredUntil);
+  const holdsFixedWidth = (id, depth = 0) => depth < 8 && (kids.get(id) ?? []).some((c) => c.settings?._position !== 'absolute' && (px(c.settings?._width) > 0 || holdsFixedWidth(c.id, depth + 1)));
   // The two ranges. A pasted phone frame owns the compact range (coveredUntil reaches 991 when no tablet frame was pasted).
   const wideBand = band(cap, Math.max(coveredUntil, COMPACT_MAX));
   const narrowBand = band(Math.min(cap, COMPACT_MAX), coveredUntil);
   // A pasted frame owns an element only when it drew it. What the frame did not draw (a pane grafted from another link, a block only
   // the desktop has) takes the shape rules at every width under the Figma frame.
-  const LAPTOP = 1279;
+  const LAPTOP = LAPTOP_MAX;
   const laptop = `@media (max-width: ${Math.min(cap, LAPTOP)}px)`;
   // A frame whose content is centred (the root centres its children): a box pinned in it keeps its distance from the frame's centre.
   const GUTTER = 16;
   const centred = content.some((e) => (e.parent === 0 || !byId.has(e.parent)) && e.settings?._alignItems === 'center');
   const bandOf = (e) => (!drawn || drawn.has(e.id) ? open : under);
   const out = {};
+
+  // A host that pins boxes INSIDE its drawn width (cards drawn side by side with absolute offsets): when the window is narrower than that width plus the
+  // two gutters the host is clamped, the offsets no longer fit, and sliding one card over its neighbour is wrong. The whole host scales down instead.
+  // Boxes that poke out of the host (a badge on its edge) keep the slide rule below.
+  const scaleHosts = new Map();
+  for (const e of content) {
+    if (e.settings?._position !== 'absolute') continue;
+    const host = byId.get(e.parent);
+    const hw = px(host?.settings?._width) ?? anchors?.get(host?.id)?.w ?? null; // a host that fills its parent: the width Figma drew it at
+    const left = px(e.settings._left), w = px(e.settings._width);
+    if (hw == null || left == null || w == null || left < 0 || left + w > hw + 0.5) continue;
+    scaleHosts.set(host.id, hw);
+  }
+  for (const [hostId, hw] of scaleHosts) {
+    const hs = byId.get(hostId).settings;
+    const need = Math.ceil(hw + GUTTER * 2);
+    for (let lo = Math.max(COMPACT_MAX + 1, 0); lo < Math.min(need, cap + 1); lo += 32) {
+      const hi = Math.min(lo + 31, need - 1, cap);
+      const z = Math.floor(((lo - GUTTER * 2) / hw) * 1000) / 1000;
+      const q = band(hi, lo - 1);
+      if (q) put(hs, mark(hostId, `zs${lo}`), `${mark(hostId, `zs${lo}`)} ${q} { body #brxe-${hostId} { zoom: ${z}; } }`);
+    }
+  }
 
   // Guard: always under the frame. Nothing here can change a look that already fits.
   for (const e of content) {
@@ -136,14 +160,19 @@ export function fitIntent(template, { frameWidth, coveredUntil = 0, keep = [], s
       // so the distance D from that centre to the box's far edge is fixed; under 2 x D the window has no room for it and the box slides left by
       // the missing half. (The guard below would shrink the box to the width of its column instead.)
       const anchor = anchors?.get(id);
-      const place = centred && wideBand && anchor && px(s._left) != null && px(s._width) != null && cap + 1 > 0
+      const scaled = scaleHosts.has(e.parent);
+      const place = !scaled && centred && wideBand && anchor && px(s._left) != null && px(s._width) != null && cap + 1 > 0
         ? { reach: anchor.x + anchor.w - (cap + 1) / 2 + GUTTER } : null;
+      // Sliding left only works when the window has room for the whole box plus its two gutters. A box wider than that (a rule that spans the
+      // content column, 1140px in a 1024px window) cannot slide: it would leave the screen on the left and push the page on the right. Under that
+      // width it keeps its left offset and takes the column's width, like in the compact range.
+      const slideFloor = place ? Math.max(COMPACT_MAX, Math.ceil(anchor.w + GUTTER * 2) - 1) : COMPACT_MAX;
       if (place && place.reach > 0) {
         const to = Math.min(cap, Math.floor(place.reach * 2));
-        const z = band(to, COMPACT_MAX);
+        const z = band(to, slideFloor);
         if (z) put(s, mark(id, 'x'), `${mark(id, 'x')} ${z} { ${sel} { left: calc(${px(s._left)}px + 50vw - ${r1(place.reach)}px); max-width: none; } }`);
       }
-      const guard = place ? band(Math.min(cap, COMPACT_MAX), 0) : under;
+      const guard = place ? band(Math.min(cap, slideFloor), 0) : scaled ? band(Math.min(cap, COMPACT_MAX), 0) : under;
       if (left && guard) put(s, mark(id, 'a'), `${mark(id, 'a')} ${guard} { ${sel} { max-width: calc(100% - ${left}); } }`);
       continue;
     }
@@ -162,7 +191,10 @@ export function fitIntent(template, { frameWidth, coveredUntil = 0, keep = [], s
     // A picture frame inside a clipping parent may be wider than the parent: that is a crop (a photo larger than its card). The parent already keeps
     // the page from scrolling, and a clamp would squeeze the photo out of its ratio. A box with words keeps the clamp.
     const crop = ['hidden', 'clip'].includes(byId.get(e.parent)?.settings?._overflow) && !hasText(e);
-    if (!crop && (w != null || basis != null || (wmax != null && (s._width == null || s._width === 'auto')))) decls.push(wmax != null ? `max-width: min(${wmax}px, 100%)` : 'max-width: 100%');
+    // A box Figma hugs (width auto) that holds a child of a fixed px width is as wide as that child: a percentage max-width on the child does not
+    // count in the parent's own intrinsic size, so the hug box keeps the drawn width and pushes the page sideways. It may not pass its parent either.
+    const hugsFixed = (w == null && wmax == null && basis == null) && holdsFixedWidth(e.id);
+    if (!crop && (w != null || basis != null || hugsFixed || (wmax != null && (s._width == null || s._width === 'auto')))) decls.push(wmax != null ? `max-width: min(${wmax}px, 100%)` : 'max-width: 100%');
     // A flex item defaults to min-width auto: a long word or a fixed child holds it open and the page scrolls.
     if (parentKind && parentKind !== 'scroll' && s._widthMin == null) decls.push('min-width: 0');
     if (TEXT.has(e.name) && e.name !== 'button') decls.push('overflow-wrap: break-word');
@@ -230,7 +262,7 @@ export function fitIntent(template, { frameWidth, coveredUntil = 0, keep = [], s
     const gap = px(s._columnGap) ?? px(s._gap) ?? 0;
     if (k === 'grid') {
       // Figma's grid draws px tracks. Compact: equal tracks become as many columns as fit (each at least the drawn track); tracks of
-      // different widths cannot be fitted by a rule, so that grid falls back to one column (static safe mode, listed in intent.json).
+      // different widths cannot be fitted by a rule, so that grid takes one column (listed in intent.json).
       // Wide: the drawn column count stays, each track keeps its drawn share.
       const tracks = String(s._gridTemplateColumns).trim().split(/\s+/);
       const sizes = tracks.map((t) => px(t));
@@ -271,10 +303,13 @@ export function fitIntent(template, { frameWidth, coveredUntil = 0, keep = [], s
         const w = width(cs);
         if (picture(c) && k === 'split') continue;
         if (phoneCols >= 2) continue;
+        // Source grounded: a piece Figma drew HUG (auto) or FILL (grow) gets no basis and no floor. Its sizing is already in its
+        // settings (_width auto, _flexGrow, _flexShrink); the px it measures at one window width is not something Figma drew.
+        if (w == null || Number(cs._flexGrow) > 0) continue;
         // The piece keeps the width Figma drew while the line holds it (grow stays what the design said, 0 for a fixed card), so a
-        // layout that fits is not re-proportioned. When the line cannot hold it, it wraps, and below the floor it takes the line.
-        const basis = Math.round(w ?? (k === 'split' ? 320 : 240));
-        const floor = Math.round(k === 'split' ? Math.min(basis, hasText(c) ? 360 : 480) : basis);
+        // layout that fits is not re-proportioned. When the line cannot hold it, it wraps. The floor is the drawn width itself.
+        const basis = Math.round(w);
+        const floor = basis;
         const grow = Number(cs._flexGrow) > 0 ? Number(cs._flexGrow) : 0;
         if (zone) put(cs, mark(c.id, 'b'), `${mark(c.id, 'b')} ${zone} { #brxe-${c.id} { flex: ${grow} 1 ${basis}px; width: auto; min-width: min(${floor}px, 100%); max-width: 100%; } }`);
         if (wideZone) {
@@ -347,7 +382,6 @@ export function fitIntent(template, { frameWidth, coveredUntil = 0, keep = [], s
   }
 
   componentContracts(template, cap);
-  applySafe(template, safe, cap);
   applyCompareTablet(template, ['tablet_portrait', 'mobile_landscape', 'mobile_portrait'].filter((key) => !keep.includes(key)));
   return { kinds: out };
 }
@@ -367,8 +401,11 @@ export function stepOpenBreakpoints(template, { keep = [], drawn = null } = {}) 
     if (s._position === 'absolute') continue;
     const parent = byId.get(e.parent);
     const tabLabel = isTabTitle(e) || (parent && isTabTitle(parent));
-    // an element the pasted frame did not draw is stepped at every breakpoint
-    const open = drawn && !drawn.has(e.id) ? BREAK_KEYS : openKeys;
+    // an element the pasted frame did not draw is stepped at every breakpoint. An element the phone frame drew keeps the phone's numbers through
+    // the compact range (the phone frame owns tablet and landscape): a step there would also match the phone and beat what the frame drew, most of
+    // all when the phone drew the same value as the desktop and so has no key of its own.
+    const phoneOwns = drawn?.has(e.id) && keep.includes('mobile_portrait');
+    const open = drawn && !drawn.has(e.id) ? BREAK_KEYS : phoneOwns ? openKeys.filter((k) => !['tablet_portrait', 'mobile_landscape'].includes(k)) : openKeys;
     for (const key of open) {
       const [factor, floor] = SPACE_STEP[key];
       for (const prop of ['_padding', '_margin']) {

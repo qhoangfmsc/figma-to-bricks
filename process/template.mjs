@@ -35,7 +35,11 @@ import { requireSiteEnv } from './modules/common/env.mjs';
 import { need } from './modules/common/env.mjs';
 import { bridge } from './modules/write-bricks/bridge.mjs';
 import { frontendCheckUrl } from './modules/build-steps/07-verify.mjs';
-import { auditAndRecord } from './modules/breakpoints/intent/safe.mjs';
+import { writeSourceCheck } from './modules/maintenance/source-check.mjs';
+import { auditAndReport } from './modules/breakpoints/intent/report.mjs';
+
+import { contentLost, framesToRemedy, missingCount, remedyHelped } from './modules/breakpoints/remedy.mjs';
+import { diagnoseOverflow, plan as overflowPlan } from './modules/visual-check/overflow.mjs';
 
 const ROUNDS = 3;
 const CONFIRMED = /^(có|co|yes)$/i;
@@ -292,15 +296,12 @@ export async function buildTemplate(desktopUrl, answers, { log = () => {} } = {}
     if (!outcome.ok) throw outcome.error;
     seen = bricksHash(base);
     frames = measuredFrames(base, responsive, outcome.verified);
-    // Render the pushed template at seven widths. A container that breaks falls back to one column
-    // (safe mode) and the next round pushes it. A container that still breaks after that is listed, not hidden.
+    // Render the pushed template at every audited width and list what breaks. Report only: nothing is repaired from it and nothing is read back.
     const preview = await bridge('POST', `/preview/${stateNow.templateId}`);
-    const audited = await auditAndRecord(base, base.readJson('bricks.json'), frontendCheckUrl(preview.url, need('WP_URL')));
-    const n = Object.keys(audited.added).length;
-    log(`Bộ đo responsive: ${audited.total} lỗi ở ${Object.keys(audited.result).length} độ rộng${n ? `, ${n} container lùi về một cột (an toàn)` : ''}.`);
+    const audited = await auditAndReport(base, frontendCheckUrl(preview.url, need('WP_URL')));
+    log(`Bộ đo responsive: ${audited.total} lỗi ở ${Object.keys(audited.result).length} độ rộng (chỉ báo cáo, không tự sửa).`);
     phoneChecks = audited.phone;
     log(`Điện thoại bắt buộc: ${phoneChecks.map((p) => `${p.size} ${p.issues} lỗi`).join(', ')}.`);
-    if (n && round < ROUNDS) continue;
     if (readyForUser(frames)) break;
     if (round === 1) {
       const repaired = recheckAttrs(base);
@@ -310,6 +311,102 @@ export async function buildTemplate(desktopUrl, answers, { log = () => {} } = {}
     }
   }
   if (!readyForUser(frames)) log('Đã kiểm tra và sửa template này. Link là bản vừa kiểm tra.');
+  // Lost content at a breakpoint is a severe miss, not a style gap. Try the data remedy (responsive.json `whole: true`: the frame is built by itself)
+  // once per frame, keep it only when the frame shows more of Figma's text and no other frame shows less, else put the file back. Both runs are of this build.
+  const remedies = [];
+  for (const target of framesToRemedy(frames, responsive.variants)) {
+    const before = frames;
+    const cfg = base.readJson('responsive.json', { variants: [] });
+    const entry = cfg.variants.find((v) => v.key === target.key);
+    if (!entry) continue;
+    entry.whole = true;
+    base.writeJson('responsive.json', cfg);
+    log(`Mất nội dung ở ${target.key} (${missingCount(target)} chữ Figma không hiện). Thử whole: true cho khung này.`);
+    const runWith = async () => {
+      const built = await pipe(['--only=build']);
+      if (built.status) throw new Error(`${built.stderr}\n${built.stdout}`.trim().slice(-800) || 'Chưa sửa được template.');
+      const run = await pipe(['--from=push']);
+      const outcome = outcomeOf({ status: run.status, stdout: run.stdout, stderr: run.stderr, templateId: base.readJson('state.json', {}).templateId });
+      if (!outcome.ok) throw outcome.error;
+      verifyStatus = run.status;
+      return measuredFrames(base, cfg, outcome.verified);
+    };
+    const after = await runWith();
+    const kept = remedyHelped(before, after, target.key);
+    remedies.push({ key: target.key, flag: 'whole', kept, missingBefore: missingCount(target), missingAfter: missingCount(after.find((f) => f.key === target.key)) });
+    if (kept) {
+      frames = after;
+      log(`whole: true giữ lại: ${target.key} còn thiếu ${remedies.at(-1).missingAfter} chữ (trước ${remedies.at(-1).missingBefore}).`);
+    } else {
+      delete entry.whole;
+      base.writeJson('responsive.json', cfg);
+      log(`whole: true không giúp ${target.key}. Bỏ cờ và dựng lại như trước.`);
+      frames = await runWith();
+    }
+  }
+  // Horizontal overflow of this build's render: detect at several widths, judge intended or not, name the cause, and where the cause is clear write the
+  // remedy into overrides.json, build again and keep it only when fewer unintended overflows remain. Evidence is this render only.
+  const overflowWidths = [320, 375, 425, 768, 991, 992, 1024, 1100, 1280, 1440];
+  const previewOf = async () => frontendCheckUrl((await bridge('POST', `/preview/${base.readJson('state.json', {}).templateId}`)).url, need('WP_URL'));
+  const overflowNow = async () => overflowPlan(await diagnoseOverflow(await previewOf(), overflowWidths));
+  const spaces = () => [{ ws: base, map: base.readJson('mapping.json', {}) }, ...responsive.variants.map((v) => ({ ws: resolveWorkspace(join(dirname(base.dir), v.workspace)), map: base.readJson(`mapping.${v.key}.json`, {}) }))];
+  const writeFixes = (fixes, on) => {
+    for (const f of fixes) {
+      for (const sp of spaces()) {
+        const node = Object.entries(sp.map).find(([, m]) => m?.bricksId === f.id)?.[0];
+        if (!node) continue;
+        const ov = sp.ws.readJson('overrides.json', { nodes: {} });
+        ov.nodes ??= {};
+        const cur = (ov.nodes[node] ??= {});
+        if (on) {
+          cur.settings = { ...(cur.settings ?? {}), ...f.settings };
+          cur.reason ??= `overflow repair (this build's render): ${Object.keys(f.settings).join(', ')} so the element shrinks inside its parent instead of pushing past the screen. Not a number Figma draws.`;
+        } else {
+          for (const k of Object.keys(f.settings)) delete cur.settings?.[k];
+          if (cur.settings && !Object.keys(cur.settings).length) delete cur.settings;
+          if (!cur.settings && !Object.keys(cur).filter((k) => k !== 'reason').length) delete ov.nodes[node];
+        }
+        sp.ws.writeJson('overrides.json', ov);
+        break;
+      }
+    }
+  };
+  let overflow = await overflowNow();
+  const overflowRepairs = [];
+  if (overflow.fixes.length) {
+    const before = overflow;
+    log(`Tràn ngang không cố ý: ${before.lines.map((x) => `${x.id}@${x.width}px (${x.cause})`).slice(0, 8).join(', ')}. Thử khắc phục ${before.fixes.length} phần tử.`);
+    writeFixes(before.fixes, true);
+    const built = await pipe(['--only=build']);
+    if (built.status) throw new Error(`${built.stderr}\n${built.stdout}`.trim().slice(-800) || 'Chưa sửa được template.');
+    const run = await pipe(['--from=push']);
+    const outcome = outcomeOf({ status: run.status, stdout: run.stdout, stderr: run.stderr, templateId: base.readJson('state.json', {}).templateId });
+    if (!outcome.ok) throw outcome.error;
+    verifyStatus = run.status;
+    frames = measuredFrames(base, base.readJson('responsive.json', { variants: [] }), outcome.verified);
+    overflow = await overflowNow();
+    const kept = overflow.lines.length < before.lines.length;
+    overflowRepairs.push({ fixes: before.fixes, kept, before: before.lines.length, after: overflow.lines.length });
+    if (kept) log(`Khắc phục tràn ngang giữ lại: còn ${overflow.lines.length} (trước ${before.lines.length}).`);
+    else {
+      writeFixes(before.fixes, false);
+      log('Khắc phục tràn ngang không giúp. Bỏ và dựng lại như trước.');
+      const rebuilt = await pipe(['--only=build']);
+      if (rebuilt.status) throw new Error(`${rebuilt.stderr}\n${rebuilt.stdout}`.trim().slice(-800) || 'Chưa sửa được template.');
+      const again = await pipe(['--from=push']);
+      const outcome2 = outcomeOf({ status: again.status, stdout: again.stdout, stderr: again.stderr, templateId: base.readJson('state.json', {}).templateId });
+      if (!outcome2.ok) throw outcome2.error;
+      verifyStatus = again.status;
+      frames = measuredFrames(base, base.readJson('responsive.json', { variants: [] }), outcome2.verified);
+      overflow = await overflowNow();
+    }
+  }
+  if (overflow.lines.length) log(`TRÀN NGANG còn lại: ${overflow.lines.map((x) => `${x.id}@${x.width}px (${x.cause})`).slice(0, 8).join(', ')}.`);
+  const lost = contentLost(frames);
+  if (lost.length) log(`MẤT NỘI DUNG: ${lost.map((x) => `${x.key} thiếu ${x.missing}/${x.total} chữ`).join('; ')}. Template CHƯA đạt.`);
+  // Source check: every size in the template must come from Figma. Listed in source-check.md, never hidden.
+  const sourceCheck = writeSourceCheck(base.dir);
+  if (sourceCheck.unsourced != null) log(sourceCheck.unsourced ? `Kiểm nguồn Figma: ${sourceCheck.unsourced} giá trị không có trong Figma (xem source-check.md).` : 'Kiểm nguồn Figma: mọi kích thước đều có trong Figma.');
   clearPlanConfirmation(base.dir);
   const state = base.readJson('state.json', {});
   return {
@@ -323,6 +420,10 @@ export async function buildTemplate(desktopUrl, answers, { log = () => {} } = {}
       review: reviewFrame(f.verify, f.key),
     })),
     phoneChecks,
+    sourceCheck: { unsourced: sourceCheck.unsourced, file: sourceCheck.file },
+    contentLost: lost,
+    remedies,
+    overflow: { remaining: overflow.lines, repairs: overflowRepairs },
     verifyStatus,
   };
 }

@@ -24,7 +24,7 @@ The old chain decided from the px of the 1440 frame ("the row does not fit, so i
 5. **Size changes run only in the open band:** a box with a drawn px height that holds text becomes `height: auto`; a picture box keeps its drawn ratio (`aspect-ratio`) and `max-width: 100%`.
 6. **Open breakpoints** (no pasted frame): `stepOpenBreakpoints` gives type, padding and margin the same steps as the old chain, slider `perPage`, and a scrolling tab bar. `keepPhoneColumns` and `fluidFill` still run after the shape rules.
 7. **Component contracts** (`intent/contracts.mjs`): accordion (title row never wraps, question shrinks, icon keeps its size), tab pane, slider, tabs root, form fields. Found by the class the component writes, never by a layer name. Read-more pins its toggle to the bottom (`components/readmore.mjs`).
-8. **Safe mode** (`intent/safe.mjs`): after the template is pushed, `template.mjs` renders it at 375, 540, 768, 1024, 1280 and 1440 (`intent/audit.mjs`: overflow, overlap, squeezed, clipped, tall, duplicate, restacked). The box that holds an offender falls back to one plain column and is recorded in `intent.safe.json` with the reason; the next round pushes it. A component is never made safe (its issue is a component bug, listed). Nothing falls back silently.
+8. **Audit, report only** (`intent/report.mjs`, `intent/audit.mjs`): after the template is pushed, `template.mjs` renders it at every audited width and lists what breaks (overflow, overlap, squeezed, clipped, tall, duplicate, restacked…) in `intent.audit.json` and the build report. Nothing is repaired from the audit and no earlier build or `history` is read (owner's decision 2026-12-01). There is no safe mode: a container that breaks stays as the rules wrote it, and the owner sees it listed.
 9. **Phone frame that draws other words** (`match.mjs` `disagreeingPairs`): a paired container whose two frames share less than a third of their words keeps the desktop subtree (desktop data is the data of every breakpoint) and the shape rules; the phone subtree is not added and no pairing happens below it. An alias inside the container keeps the hand pairing.
 10. **The class of every container is written to `intent.json` in the workspace** (counts and a map id to class), so a wrong class is visible and a test fixture can be built from it.
 
@@ -61,7 +61,7 @@ The audit compares pictures and line length with the reference width of the rang
 
 `overflow` (also a box with words that a clipping frame cuts), `overlap`, `covers`, `squeezed`, `clipped`, `tall`, `duplicate`, `restacked` (row at 1440, column in the wide range), `rewrapped` (more lines than at 1440), `edge` (text under 8px from the screen edge), `distorted` (picture out of its ratio), `enlarged` (picture shown over 1.5x its pixels), `long-picture`, `measure` (over 100 characters a line), `uneven` (two cards one size at the reference width, two sizes here; Figma's own differences are not flagged), `type-inverted` (a text smaller on a wider window).
 
-Only `overflow overlap squeezed tall clipped restacked covers` fall back to a column (safe mode). The others are reported in `intent.audit.json` for the owner.
+Every finding is reported in `intent.audit.json`; none of them rewrites the layout.
 
 Limits: a background image cannot be measured by the audit (the phone frame's art scaled over 480-991 can sit over text); the wide range assumes the frame's content is centred (the root centres its children) for the pinned-box slide.
 
@@ -84,3 +84,9 @@ Page 1 sections were rebuilt in a scratch run (since cleaned), each measured by 
 ## Điện thoại bắt buộc (2026-11-30)
 
 Mọi build đều render thêm 360x640 và 412x823 đúng cỡ màn hình (`PHONE_SCREENS` trong `intent/audit.mjs`), lưu `check.360x640.png` và `check.412x823.png` trong workspace, và báo số lỗi từng cỡ trong `phoneChecks` của kết quả build.
+
+## Source grounded (owner's decision 2026-12-01)
+
+A size in the template is a size Figma draws. A piece drawn HUG (`auto`) or FILL (`grow`) gets no `flex-basis` and no floor from this engine: its sizing is already in its settings. A piece drawn with a px width keeps that width as its basis and floor. No default px (the old 320 / 240 basis and the 360 / 480 floors are gone). After every build `modules/maintenance/source-check.mjs` writes `source-check.md`: every px width, height, basis or floor the Figma node does not draw, and every px basis on a HUG / FILL node. Nothing is hidden; the build result carries `sourceCheck.unsourced`.
+
+Known change: cards drawn FILL with no phone frame no longer wrap into rows below 992px; they share the line as Figma draws it.

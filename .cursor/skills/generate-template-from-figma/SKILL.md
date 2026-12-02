@@ -20,3 +20,11 @@ During `read` and `build`, do not edit `process/` or the theme. A miss or a doub
 A component follows `process/modules/write-bricks/components/README.md` and `CATALOG.md`. Do not follow `reference/Brick-Build-Page`. Do not call `get_design_context`. Do not hand-write Bricks JSON.
 
 Layout and design follow each pasted frame. A component bound to a source uses that same source on every breakpoint. `.cursor/rules/same-data.mdc` is the rule. One breakpoint still printing the words Figma drew, while another is bound, is a miss.
+
+## Nguồn Figma: lấy trước, kiểm sau
+
+Source grounded: mọi giá trị trong template phải đến từ Figma. Không tự đặt `width`, `height`, `flex`, `flex-basis` hay số px nào. Chỉ breakpoint và tỉ lệ co là ngoại lệ.
+
+1. **Lấy giá trị trước khi chỉnh.** Trước khi viết một dòng vào `overrides.json`, `aliases`, `look-ai.json` hoặc `choices.json`, đọc node đó trong `tree.md` và chép đúng giá trị Figma vẽ, đủ ba kiểu: `HUG` = `auto`, `FILL` = grow, `FIXED` = đúng số px. `reason` ghi node và dòng đã đọc. Figma có `HUG` thì không đi tìm một số px.
+2. **Kiểm lại sau build.** Đối chiếu giá trị trong template (`bricks.json`, `_cssCustom`) với `tree.md`. Số nào template có mà Figma không vẽ (ví dụ `flex: 0 1 320px` cho cột `w HUG`) là lỗi: sửa theo Figma, hoặc nếu code tự thêm thì ghi vào `notes/gaps.md`.
+3. **Không im lặng.** Mọi giá trị khác Figma (không có nguồn, hoặc Bricks không làm đúng được) phải nằm trong báo cáo cuối: node, giá trị Figma, giá trị template, lý do. Không có dòng này thì coi như template khớp Figma.

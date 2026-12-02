@@ -142,7 +142,7 @@ export function buildStep(urlOrDir, { strict = false } = {}) {
   const phoneFrameWidth = phoneWs ? resolveWorkspace(join(dirname(ws.dir), phoneWs.workspace)).readJson('tree.json', {}).box?.w ?? null : null;
   const phoneDrawn = keep.includes('mobile_portrait') ? new Set(phoneIds) : null;
   stepOpenBreakpoints(template, { keep, drawn: phoneDrawn });
-  const { kinds } = fitIntent(template, { frameWidth: template.popup?.width ?? tree.box?.w, coveredUntil: drawn, keep, drawn: phoneDrawn, phoneWidth: phoneFrameWidth, anchors: new Map(Object.values(mapping).filter((m) => m?.bricksId && m.expect?.x != null && m.expect?.w != null).map((m) => [m.bricksId, { x: m.expect.x, w: m.expect.w, h: m.expect.h }])), safe: Object.fromEntries(Object.entries(ws.readJson('intent.safe.json', { containers: {} }).containers).map(([id, v]) => [id, v?.upTo ?? null])) });
+  const { kinds } = fitIntent(template, { frameWidth: template.popup?.width ?? tree.box?.w, coveredUntil: drawn, keep, drawn: phoneDrawn, phoneWidth: phoneFrameWidth, anchors: new Map(Object.values(mapping).filter((m) => m?.bricksId && m.expect?.x != null && m.expect?.w != null).map((m) => [m.bricksId, { x: m.expect.x, w: m.expect.w, h: m.expect.h }])) });
   // The two frames are exact at their own width; the numbers between them run on a line from one to the other (breakpoints/fluid.mjs).
   // Only a two-frame template (desktop + phone): a pasted tablet or landscape frame draws its own numbers.
   if (phoneWidth && keep.includes('mobile_portrait') && !keep.includes('tablet_portrait') && !keep.includes('mobile_landscape')) {

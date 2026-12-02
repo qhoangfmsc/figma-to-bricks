@@ -82,6 +82,10 @@ Read `plan.md`. Parse the `` `key`: value `` lines. Blank stays the default. Do 
 
 Sign-off is `owner (chat)`. Then look at `verify.figma.png`, `verify.png`, and `verify.diff.png` for each frame. One wrong component: fix that detection and build this template once more. Then stop.
 
+**Content coverage (every frame), automatic.** `build` checks that every text Figma draws in a frame is visible in the render at that frame's width (`[<frame> coverage @<w>px] N/M texts visible`). A breakpoint frame that lost content is a severe miss, not a style gap: `build` tries `whole: true` on that variant by itself (the frame is built by itself, not paired), keeps it only when the frame shows more text and no other frame shows less, and otherwise puts the file back. The result has `remedies` (what was tried, kept or not) and `contentLost` (frames still lacking text). Report both. A non-empty `contentLost` means the template is NOT done: say so first, with the node list from `verify*.md`, and write the cause in `notes/gaps.md`. Never report a template with `contentLost` as finished. `aliases` do not help once a group is cut for other words.
+
+**Horizontal overflow (every build, automatic, owner's standing rule 2026-12-01).** After the push `build` renders the template at 10 widths (320 to 1440), judges every element past the edge (a slider, tab bar or table that scrolls on purpose is intended and left alone; a bare line of text or a single box wider than the scroller that holds it is a defect), names the cause from the element's computed properties and, when the cause is clear (fixed width that does not shrink, fixed width wider than its parent), writes the remedy into `overrides.json` with a reason, builds again and keeps it only when fewer unintended overflows remain. Pinned boxes and no-wrap text are named, not rewritten. The result has `overflow.remaining` and `overflow.repairs`: report both. When `remaining` is not empty say "tràn ngang ở <w>px" first, name the node, its Figma size and the template value. The evidence is this build's render only: no older build, no other section, no case library. Every remedy the tool wrote is a deviation from Figma and goes into the final report.
+
 Report: title, `Mở template trong Bricks` (`builderUrl`), one line per frame (`lệch N%` and the review notes), `Template đã nằm trong Bricks. Bạn tự gắn nó vào trang.`, designer list. No page assemble. The template is on the site in `WP_URL`. Do not offer a second upload to another site.
 
 ## Bảng giá
@@ -89,6 +93,14 @@ Report: title, `Mở template trong Bricks` (`builderUrl`), one line per frame (
 Một section có bảng giá (thẻ gói cộng hàng chu kỳ) làm theo [process/docs/PRICE-TABLE.md](../../process/docs/PRICE-TABLE.md), không tự nghĩ cách khác. Điều kiện tiên quyết: bố cục và kiểu giống Figma, dữ liệu luôn động (đổi bảng trên server thì giá, % giảm, tiết kiệm, danh sách, gói và chu kỳ nổi bật đổi theo; ô dữ liệu nào thiếu thì giao diện vẫn đúng Figma).
 
 Trước khi build: nhìn `look.png` và liệt kê từng thành phần (tên gói, mô tả, giá gốc, giá bán, chip % của gói, câu tổng, tiết kiệm, danh sách, hộp lưu ý, nút, gói nổi bật, pill chu kỳ, chip % của tab, nhãn nổi bật của tab) cùng nguồn của nó (dữ liệu, tính từ dữ liệu, hoặc Figma theo tên gói), rồi báo cho chủ trước khi build. Sau khi build: bấm từng tab chu kỳ ở từng khung và đối chiếu số với bảng dữ liệu, chụp cả trang để so Figma. Một biến thể không dựng được bằng dữ liệu hay case có sẵn là lỗi do code: ghi vào `plan.md` và `notes/gaps.md` of the session (`history/{timestamp}-{name}/notes/`), không vá tay.
+
+## Nguồn Figma: lấy trước, kiểm sau
+
+Source grounded: mọi giá trị trong template phải đến từ Figma. Không tự đặt `width`, `height`, `flex`, `flex-basis` hay số px nào. Chỉ breakpoint và tỉ lệ co là ngoại lệ.
+
+1. **Lấy giá trị trước khi chỉnh.** Trước khi viết một dòng vào `overrides.json`, `aliases`, `look-ai.json` hoặc `choices.json`, đọc node đó trong `tree.md` và chép đúng giá trị Figma vẽ, đủ ba kiểu: `HUG` = `auto`, `FILL` = grow, `FIXED` = đúng số px. `reason` ghi node và dòng đã đọc. Figma có `HUG` thì không đi tìm một số px.
+2. **Kiểm lại sau build.** Đối chiếu giá trị trong template (`bricks.json`, `_cssCustom`) với `tree.md`. Số nào template có mà Figma không vẽ (ví dụ `flex: 0 1 320px` cho cột `w HUG`) là lỗi: sửa theo Figma, hoặc nếu code tự thêm thì ghi vào `notes/gaps.md`.
+3. **Không im lặng.** Mọi giá trị khác Figma (không có nguồn, hoặc Bricks không làm đúng được) phải nằm trong báo cáo cuối: node, giá trị Figma, giá trị template, lý do. Không có dòng này thì coi như template khớp Figma.
 
 ## Pixels
 

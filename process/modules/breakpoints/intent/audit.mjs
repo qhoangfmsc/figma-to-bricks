@@ -13,6 +13,9 @@ export const WIDTHS = [320, 360, 375, 412, 540, 768, 991, 992, 1024, 1280, 1440,
 const heightOf = (width) => PHONE_SCREENS.find((s) => s.width === width)?.height ?? 900;
 // Tablet and below follow the phone design, laptop and up follow the desktop design (owner's decision 2026-11-30).
 export const COMPACT_MAX = 991;
+// Laptop small (owner's decision 2026-12-01): the laptop rules and the one-column fallback reach up to 1024px, never further. Wider windows
+// follow the desktop layout.
+export const LAPTOP_MAX = 1024;
 
 // Runs inside the browser. Keeps only what findIssues reads, so the data is small and stable.
 export function snapshotInPage() {

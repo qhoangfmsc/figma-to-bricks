@@ -1,0 +1,12 @@
+---
+description: Source grounded. Every template value comes from Figma; never invent a number; report anything that differs from the source.
+alwaysApply: true
+---
+
+# Source grounded (owner's decision 2026-12-01)
+
+- Every value in a template, and every number the code writes into one, comes from a Figma attribute. Read the node in `tree.md` first: HUG = `auto`, FILL = grow, FIXED = its px. Write it. Then check the result against Figma again.
+- Never invent a value. No default px, no `width`, `height`, `flex` or `flex-basis` the node does not draw. Only breakpoints and scale ratios are not Figma numbers.
+- Anything that differs from Figma, or has no source, is reported to the owner (node, Figma value, template value). Never fix it silently, never leave it silently.
+- A hardcoded number in `process/` that reaches a template is a bug. Before adding any number to `process/`, find it in Figma; if it is not there, do not add it, and tell the owner.
+- Every build writes `source-check.md`: the sizes the Figma node does not draw. Read it before saying a build is done.
