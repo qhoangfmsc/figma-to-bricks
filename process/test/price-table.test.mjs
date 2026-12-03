@@ -1330,3 +1330,107 @@ test('info lines are read from each package when the table-wide rows are empty',
   assert.deepEqual(table.packages.map((p) => p.info.map((i) => i.text)), [['alpha', 'beta'], ['gamma']]);
   assert.equal(table.rows.length, 2);
 });
+
+test('the open pill paints its own label only, and a reveal drawn with no fill takes no button paint', () => {
+  const parsed = parseWidgetData(widgetOf({
+    id: 'kiln-hire',
+    unit: '/wk',
+    button: 'Hire',
+    cycles: [{ label: 'Weekly', badge: '-3%' }, { label: 'Monthly', badge: '-7%' }],
+    rows: ['Shelf', 'Glaze', 'Cone', 'Vent', 'Cart'],
+    packages: [{ name: 'Studio', prices: [{ sale: '30', total: '120', promo: '', code: '' }, { sale: '26', total: '416', promo: '', code: '' }], info: ['Two shelves', 'Clear glaze', 'Cone ten', 'Hood', 'Trolley'], links: ['https://example.com/k-w', 'https://example.com/k-m'] }, { name: 'Bench', prices: [{ sale: '12', total: '48', promo: '', code: '' }, { sale: '10', total: '160', promo: '', code: '' }], info: ['One shelf', 'Raw glaze', 'Cone six', 'Fan', 'Tray'], links: ['https://example.com/b-w', 'https://example.com/b-m'] }],
+  }));
+  const ink = (id, value, r) => ({ ...text(id, value), fills: [{ type: 'SOLID', color: { r, g: r, b: r, a: 1 } }] });
+  const chip = (id, value) => frame(`${id}chip`, 'tag', [60, 4, 30, 16], [ink(`${id}pct`, value, 0.4)]);
+  const bar = frame('bar', 'cycles', [0, 0, 200, 32], [
+    frame('w', 'pill', [0, 0, 100, 32], [ink('wt', 'Weekly', 1)], { layoutMode: 'HORIZONTAL', fills: [{ type: 'SOLID', color: { r: 0, g: 0.2, b: 0.4, a: 1 } }] }),
+    frame('m', 'pill', [100, 0, 100, 32], [ink('mt', 'Monthly', 0.1), chip('m', '-7%')], { layoutMode: 'HORIZONTAL' }),
+  ], { layoutMode: 'HORIZONTAL' });
+  const card = (id, name, lines) => frame(id, 'card', [0, 0, 180, 260], [
+    frame(`${id}who`, 'name', [0, 0, 160, 20], [text(`${id}whot`, name)]),
+    frame(`${id}amount`, 'price', [0, 28, 160, 24], [text(`${id}amountt`, '30'), text(`${id}unitt`, '/wk')]),
+    frame(`${id}list`, 'rows', [0, 60, 160, 72], lines.map((value, i) => frame(`${id}k${i}`, 'line', [0, i * 24, 160, 20], [text(`${id}k${i}t`, value)]))),
+    frame(`${id}reveal`, 'reveal', [0, 140, 100, 20], [text(`${id}revealt`, 'See all')], { layoutMode: 'HORIZONTAL' }),
+    frame(`${id}buy`, 'buy', [0, 200, 120, 36], [text(`${id}buyt`, 'Hire')]),
+  ]);
+  const tree = normalizeRoot({ nodes: { r: { document: frame('r', 'Rates', [0, 0, 400, 340], [bar, frame('deck', 'cards', [0, 48, 200, 260], [card('a', 'Studio', ['Two shelves', 'Clear glaze', 'Cone ten']), card('z', 'Bench', ['One shelf', 'Raw glaze', 'Cone six'])], { layoutMode: 'HORIZONTAL' })]) } } }, 'r', { images: {}, svgs: {} });
+  const built = buildTemplate(tree, {
+    detections: { components: [{ id: 'price', status: 'approved', source: 'plan', component: PartKind.PRICE_TABLE, node: 'r', params: { id: 'kiln-hire', table: parsed.table, selected: 'w' } }] },
+    salt: 'kiln',
+  });
+  const css = built.template.content.map((item) => item.settings?._cssCustom ?? '').join('\n');
+  assert.match(css, /\.tab-title\.brx-open > :is\(\.brxe-text-basic, \.brxe-heading\) \{ color: #ffffff;/);
+  assert.equal(/\.tab-title\.brx-open :is\(\.brxe-text-basic/.test(css), false);
+  assert.match(css, /button\[data-vnx-sp-more\]:is\(\*, :hover, :focus, :active\) \{ background: transparent !important;/);
+});
+
+test('a drawn card beside the loop docks its notice like the loop card, and the popular band is a part of the card', () => {
+  const parsed = parseWidgetData(widgetOf({
+    id: 'ferry-pass',
+    unit: '/trip',
+    button: 'Board',
+    cycles: [{ label: 'Single', badge: '' }, { label: 'Return', badge: '-4%' }],
+    rows: ['Seat', 'Bag', 'Meal'],
+    packages: [
+      { name: 'Deck', prices: [{ sale: '12', total: '12', promo: '', code: '' }, { sale: '11', total: '22', promo: '', code: '' }], info: ['Open seat', 'One bag', 'No meal'], links: ['https://example.com/d1', 'https://example.com/d2'] },
+      { name: 'Cabin', prices: [{ sale: '30', total: '30', promo: '', code: '' }, { sale: '28', total: '56', promo: '', code: '' }], info: ['Own berth', 'Two bags', 'Supper'], links: ['https://example.com/c1', 'https://example.com/c2'] },
+    ],
+  }));
+  const blue = { type: 'SOLID', color: { r: 0, g: 0.4, b: 0.8, a: 1 } };
+  const pale = { type: 'SOLID', color: { r: 0.9, g: 0.95, b: 1, a: 1 } };
+  const row = (id, value, i) => frame(id, 'line', [0, i * 24, 200, 20], [
+    { id: `${id}i`, name: 'mark', type: 'VECTOR', absoluteBoundingBox: box(0, i * 24, 16, 16), fills: [blue] },
+    text(`${id}t`, value),
+  ], { layoutMode: 'HORIZONTAL' });
+  const body = (id, name, lines) => frame(`${id}body`, 'body', [0, 0, 200, 300], [
+    frame(`${id}who`, 'name', [0, 0, 200, 20], [text(`${id}whot`, name)]),
+    frame(`${id}amount`, 'price', [0, 28, 200, 24], [text(`${id}amountt`, '12 $'), text(`${id}unitt`, '/trip')]),
+    frame(`${id}wrap`, 'wrap', [0, 60, 200, 150], [
+      frame(`${id}stack`, 'stack', [0, 60, 200, 150], [
+        frame(`${id}list`, 'rows', [0, 60, 200, 72], lines.map((value, i) => row(`${id}k${i}`, value, i))),
+      ]),
+      frame(`${id}note`, 'note', [0, 170, 200, 40], [text(`${id}notet`, 'Ask at the pier')], { fills: [pale] }),
+    ], { layoutSizingVertical: 'FIXED' }),
+    frame(`${id}buy`, 'buy', [0, 240, 200, 48], [text(`${id}buyt`, 'Board')], { fills: [blue] }),
+  ]);
+  const plain = frame('one', 'holder', [0, 0, 200, 300], [body('a', 'Deck', ['Open seat', 'One bag', 'No meal'])], { layoutMode: 'HORIZONTAL' });
+  const marked = frame('two', 'chosen', [220, 0, 200, 332], [
+    frame('band', 'band', [220, 0, 200, 32], [text('bandt', 'Most booked')]),
+    body('z', 'Cabin', ['Own berth', 'Two bags', 'Supper']),
+  ], { fills: [blue], cornerRadius: 9, clipsContent: true });
+  const extra = frame('xbody', 'body', [440, 0, 200, 300], body('x', 'Charter', ['Whole boat', 'Any hour', 'Crew']).children);
+  // the drawn card writes its price larger than the loop card does
+  extra.children[1].children[0] = { ...text('xamountt', '12 $'), style: { fontFamily: 'Roboto', fontSize: 19, fontWeight: 500, lineHeightPx: 24 } };
+  const tree = normalizeRoot({ nodes: { r: { document: frame('r', 'Fares', [0, 0, 660, 340], [frame('deck', 'cards', [0, 0, 660, 332], [plain, marked, extra], { layoutMode: 'HORIZONTAL' })]) } } }, 'r', { images: {}, svgs: {} });
+  const built = buildTemplate(tree, {
+    detections: { components: [{ id: 'price', status: 'approved', source: 'plan', component: PartKind.PRICE_TABLE, node: 'r', params: { id: 'ferry-pass', table: parsed.table } }] },
+    salt: 'ferry',
+  });
+  const el = (id) => built.template.content.find((item) => item.id === built.mapping[id]?.bricksId);
+  assert.equal(el('anote').settings._margin.top, 'auto');
+  assert.equal(el('awrap').settings._flexGrow, 1);
+  assert.equal(el('awrap').settings._height, 'auto');
+  assert.equal(el('awrap').settings._heightMin, '150px');
+  // the drawn card beside the loop is the loop card again, with its own words
+  const under = (id) => built.template.content.filter((item) => item.parent === id).flatMap((item) => [item, ...under(item.id)]);
+  const drawn = built.template.content.find((item) => item.id === built.mapping.xbody?.bricksId);
+  assert.ok(drawn, 'the drawn card keeps its place in the mapping');
+  const inside = under(drawn.id);
+  const words = inside.map((item) => item.settings.text).filter(Boolean);
+  assert.deepEqual(words, ['Charter', '12 $', '/trip', 'Whole boat', 'Any hour', 'Crew', 'Ask at the pier', 'Board']);
+  assert.equal(inside.some((item) => item.settings.hasLoop || (item.settings._attributes ?? []).some((attr) => attr.name.startsWith('data-vnx'))), false);
+  assert.equal(JSON.stringify(inside).includes('{vnx_sp'), false);
+  const shape = (item) => { const { text, _cssCustom, _attributes, _hidden, _cssClasses, hasLoop, query, _conditions, link, tag, file, ...rest } = item.settings; return JSON.stringify(rest); };
+  // it really is the copy: the data card's elements, not the drawn ones, and nothing was left unplaced
+  assert.equal(built.warnings.some((item) => /kept as drawn/.test(item.msg)), false);
+  assert.equal(built.mapping.xstack?.skipped, 'rebuilt from the card mold');
+  assert.equal(inside.find((item) => item.settings.text === '12 $').settings._typography['font-size'], '14px');
+  assert.ok(built.warnings.some((item) => /drawn at 19px/.test(item.msg)));
+  const twin = inside.find((item) => item.settings.text === 'Ask at the pier');
+  assert.equal(shape(twin), shape(el('anotet')));
+  const band = built.template.content.find((item) => item.settings?._hidden?._cssClasses === 'f2b-popular-band');
+  assert.equal(band.parent, el('one').id);
+  assert.equal(band.settings._background, undefined);
+  assert.equal(el('one').settings._direction, 'column');
+  assert.equal(el('abody').settings._width, '100%');
+});

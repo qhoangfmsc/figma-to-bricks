@@ -33,7 +33,17 @@ Không có quy tắc theo tên layer, chữ, số hay id của một file. Cấu
 | Danh sách quyền lợi | dữ liệu: hàng của gói (chữ, phụ, icon) | vài hàng đầu, còn lại sau "Xem thêm" |
 | Hộp lưu ý và nút | Figma (kiểu); nút `{vnx_sp_link}` và thuộc tính | luôn thành một cụm ở đáy thẻ |
 | Gói nổi bật | cờ `{vnx_sp_label}` của gói; thiếu cờ thì thẻ vẽ có dải trong Figma | kiểu = khác biệt giữa thẻ vẽ có dải và thẻ mẫu (khung, dải, nút); theo tên gói |
-| Thẻ ngoài bảng (vd. gói liên hệ) | Figma, tĩnh | cùng khuôn |
+| Thẻ ngoài bảng (vd. gói liên hệ) | Figma, tĩnh | dựng lại từ thẻ khuôn (xem "Một khuôn cho mọi thẻ") |
+
+## Một khuôn cho mọi thẻ
+
+Mọi thẻ trong bảng là một item của cùng một khuôn. Thẻ Figma vẽ thêm mà bảng không có (gói liên hệ, gói doanh nghiệp) chỉ là dữ liệu mockup thêm vào (`components/price-mock.mjs`):
+
+- Phần tử của thẻ khuôn được sao chép, không mang vòng lặp, thẻ dữ liệu, điều kiện hay thuộc tính dữ liệu.
+- Dòng quyền lợi, hộp lưu ý, nút và dấu ngoài danh sách ghép theo vai trò; chữ còn lại ghép theo độ đậm và cỡ chữ, giữ thứ tự đọc.
+- Ô bản vẽ không điền thì bỏ; khung mất hết nội dung bỏ theo, trừ khung có chiều cao tối thiểu.
+- Chỗ bản vẽ khác khuôn (cỡ chữ, khoảng cách) thì khuôn thắng; cỡ chữ khác được ghi cảnh báo.
+- Chữ không tìm được ô thì thẻ giữ nguyên như bản vẽ và có cảnh báo; không bỏ chữ.
 
 ## Quy tắc kỹ thuật bắt buộc (học từ lỗi thật)
 

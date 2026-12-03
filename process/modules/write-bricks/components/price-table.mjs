@@ -16,6 +16,7 @@ import { selectOptionHost, selectScript, selectShell } from '../../write-bricks/
 import { showsPrice } from '../../recognize-parts/rules/layout-only.mjs';
 import tabSwitch, { activeTitle } from '../../write-bricks/components/tab-switch.mjs';
 import { compareFrames } from '../../write-bricks/components/compare-table.mjs';
+import { rebuildFromMold } from './price-mock.mjs';
 
 const cache = new WeakMap();
 const claimedHosts = new WeakMap();
@@ -394,8 +395,11 @@ function cycleActiveCss(table, cycleActive, cycleProto) {
   const idleInk = inkOf(cycleProto);
   const openInk = inkOf(cycleActive);
   if (idleInk && openInk && cssColor(idleInk) !== cssColor(openInk)) {
-    activeCss.push({ decl: `color: ${cssColor(idleInk)};`, suffix: ' .tab-title :is(.brxe-text-basic, .brxe-heading)' });
-    activeCss.push({ decl: `color: ${cssColor(openInk)};`, suffix: ' .tab-title.brx-open :is(.brxe-text-basic, .brxe-heading)' });
+    // A label drawn directly in the pill is painted alone: a chip beside it keeps its own ink on its own fill.
+    const direct = visibleKids(cycleProto).some((kid) => kid.type === 'TEXT' && table.cycles.some((cycle) => same(kid.text?.characters, cycle.label)));
+    const step = direct ? ' > ' : ' ';
+    activeCss.push({ decl: `color: ${cssColor(idleInk)};`, suffix: ` .tab-title${step}:is(.brxe-text-basic, .brxe-heading)` });
+    activeCss.push({ decl: `color: ${cssColor(openInk)};`, suffix: ` .tab-title.brx-open${step}:is(.brxe-text-basic, .brxe-heading)` });
   }
   return activeCss;
 }
@@ -559,6 +563,10 @@ function bindCardRow(put, { cards, card, id, omit, flanks, moveCards, tabsHost, 
       ...(shareRow ? { css: [{ decl: 'flex: 1 1 0; min-width: 0; max-width: 100%; align-self: stretch; height: auto; overflow: visible;', suffix: '' }] } : {}),
       ...(!shareRow && cards.host.layout?.mode === 'HORIZONTAL' ? { css: [{ decl: 'align-self: stretch; height: auto;', suffix: '' }] } : {}),
     });
+  }
+  const inside = visibleKids(card).filter((child) => child.place !== 'ABSOLUTE');
+  if (shareRow && card.layout?.mode === 'HORIZONTAL' && inside.length === 1 && inside[0].box && card.box && Math.abs(inside[0].box.w - card.box.w) < 1) {
+    put(inside[0].id, { settings: { _flexGrow: 1, _flexShrink: 1, _flexBasis: '0', _width: 'auto', _widthMin: '0px' } });
   }
   const shareCard = (item) => {
     put(item.id, {
@@ -904,7 +912,12 @@ function bindPopular(put, { cards, card, rootId, table, packOf }) {
   // The loop card already keeps the room for the band (the drawn card has that much padding above its body), so the band is laid over it.
   const room = card.layout?.padding?.top ?? 0;
   const overlay = room >= (marked.band.box?.h ?? Infinity) - 1;
-  const host = overlay || card.layout?.mode === 'VERTICAL' ? card : body;
+  // A row that holds only the body turns into a column, so the band is a part of the card and not of its padded body.
+  const alone = !overlay && card.layout?.mode !== 'VERTICAL' && body !== card && visibleKids(card).filter((child) => child.place !== 'ABSOLUTE').length === 1;
+  const host = overlay || alone || card.layout?.mode === 'VERTICAL' ? card : body;
+  // A band with no paint of its own that lies on the card is painted by the card: a second layer would differ in tone and square off the corners.
+  const bandFill = solidFill(marked.band) ?? (host === card ? null : fill);
+  const corners = marked.item.clip && Array.isArray(marked.item.radius) ? marked.item.radius : null;
   const typography = {
     ...(marked.text.text?.fontSize ? { 'font-size': px(marked.text.text.fontSize) } : {}),
     ...(marked.text.text?.fontWeight ? { 'font-weight': String(marked.text.text.fontWeight) } : {}),
@@ -927,7 +940,8 @@ function bindPopular(put, { cards, card, rootId, table, packOf }) {
         ...(!overlay && host === card && card.layout?.padding && (card.layout.padding.left || card.layout.padding.top)
           ? { _alignSelf: 'stretch', _margin: { top: px(-card.layout.padding.top), right: px(-card.layout.padding.right), bottom: '0px', left: px(-card.layout.padding.left) }, _width: 'auto' }
           : {}),
-        ...(fill?.hex ? { _background: { color: fill.alpha >= 1 ? { hex: fill.hex } : { raw: cssColor(fill) } } } : {}),
+        ...(bandFill?.hex ? { _background: { color: bandFill.alpha >= 1 ? { hex: bandFill.hex } : { raw: cssColor(bandFill) } } } : {}),
+        ...(bandFill && host === card && corners ? { _border: { radius: { top: px(corners[0]), right: px(corners[1]), bottom: '0px', left: '0px' } } } : {}),
         ...(pad ? { _padding: { top: px(pad.top), right: px(pad.right), bottom: px(pad.bottom), left: px(pad.left) } } : {}),
         _conditions: POPULAR_SHOWN,
         _hidden: { _cssClasses: 'f2b-popular-band' },
@@ -979,6 +993,10 @@ function bindPopular(put, { cards, card, rootId, table, packOf }) {
       css.push({ decl: `color: ${cssColor(theirInk)};`, suffix: `${scope}${POPULAR} .f2b-buy, ${scope}${POPULAR} .f2b-buy :is(.brxe-text-basic, .brxe-heading)` });
       if (place) css.push({ decl: `color: ${cssColor(theirInk)};`, suffix: `${guard} ${place} .f2b-buy, ${guard} ${place} .f2b-buy :is(.brxe-text-basic, .brxe-heading)` });
     }
+  }
+  if (alone) {
+    put(card.id, { settings: { _direction: 'column', _alignItems: 'stretch', _rowGap: '0px' } });
+    put(body.id, { settings: { _width: '100%', _flexBasis: 'auto', _alignSelf: 'stretch' } });
   }
   put(card.id, { settings: { _attributes: [{ name: 'data-vnx-sp-popular', value: '{vnx_sp_label}' }, ...PACKAGE_MARK], _hidden: { _cssClasses: 'f2b-pkg' } } });
   if (own) put(own.id, { settings: { _hidden: { _cssClasses: 'f2b-buy' } } });
@@ -1169,19 +1187,29 @@ function bindListLeads(put, { cards, card, rows, pack, packOf, table, rootId }) 
 function bindAlertDock(put, { card, rows }) {
   const own = buyFrameOf(card);
   if (!rows?.host || !own) return;
-  const column = parentOf(card, rows.host.id);
-  if (!column || contains(column, own.id)) return;
-  const notice = visibleKids(column).find((kid) => kid.id !== rows.host.id && solidFill(kid) && textsIn(kid).length > 0 && (kid.box?.y ?? 0) > (rows.host.box?.y ?? 0));
-  if (!notice) return;
+  let branch = rows.host;
+  let column = parentOf(card, branch.id);
+  let notice = null;
+  while (column) {
+    notice = visibleKids(column).find((kid) => kid.id !== branch.id && !contains(kid, own.id) && solidFill(kid) && textsIn(kid).length > 0 && (kid.box?.y ?? 0) > (branch.box?.y ?? 0));
+    if (notice || column.id === card.id) break;
+    branch = column;
+    column = parentOf(card, column.id);
+  }
+  if (!notice || contains(column, own.id) && column.id !== card.id) return;
   put(notice.id, { settings: { _margin: { top: 'auto', right: '0px', bottom: '0px', left: '0px' } } });
   let node = column;
   while (node && !contains(node, own.id)) {
     put(node.id, { settings: { _flexGrow: 1, _display: 'flex', _direction: 'column' } });
     node = parentOf(card, node.id);
   }
+  // A frame of fixed height around the list holds words that set their own height in a browser: the drawn height is its floor.
+  for (let box = parentOf(card, rows.host.id); box && box.id !== card.id; box = parentOf(card, box.id)) {
+    if (box.sizing?.v === 'FIXED' && box.box?.h) put(box.id, { settings: { _height: 'auto', _heightMin: px(box.box.h) } });
+  }
 }
 
-function bindMoreRows(put, patches, used, omit, { id, card, pack, cards, flanks, packOf, isCycle }) {
+function bindMoreRows(put, patches, used, omit, { id, card, pack, cards, flanks, packOf, isCycle, rootId, mocks }) {
   const take = (textNode, tag) => { tagText(patches, textNode.id, tag); used.add(textNode.id); };
   const closedRows = 3;
   const revealOf = (item, list) => {
@@ -1233,6 +1261,8 @@ function bindMoreRows(put, patches, used, omit, { id, card, pack, cards, flanks,
         ],
       });
       put(reveal.id, { settings: { tag: 'button', _attributes: [{ name: 'data-vnx-sp-more', value: '1' }] } });
+      // Drawn with no fill, so the site's own button paint must not show in any state. The control is inside the loop: the rule sits on the table.
+      if (!solidFill(reveal)) put(rootId, { css: [{ decl: 'background: transparent !important; box-shadow: none !important;', suffix: ' button[data-vnx-sp-more]:is(*, :hover, :focus, :active)' }] });
     }
     return list;
   };
@@ -1254,6 +1284,13 @@ function bindMoreRows(put, patches, used, omit, { id, card, pack, cards, flanks,
     if (sibling.id === flanks.prev?.id || sibling.id === flanks.next?.id) continue;
     if (packOf(sibling)) continue;
     pinColumn(sibling);
+    // its list is known by shape alone, because its words are in no table: a line of words beside a mark with none
+    const shape = (row) => textsIn(row).length >= 1 && visibleKids(row).some((kid) => hasSvg(kid) || (!textsIn(kid).length && !isText(kid)));
+    const drawn = bestGroup(sibling, shape, 2);
+    bindAlertDock(put, { card: sibling, rows: drawn });
+    // a drawn card with its own list and buy control is one more item of the list: it is built from the loop card
+    const buy = buyFrameOf(sibling);
+    if (drawn && buy && card.id !== cards.host.id) mocks.push({ mold: card.id, card: sibling.id, rows: drawn.items.map((row) => row.id), buy: buy.id });
   }
 }
 
@@ -1318,10 +1355,11 @@ function bindPrice(node, table, id, root, attrs, selectedId, chipCycle, exactPri
   bindCardSlots(put, patches, used, { table, pack, price, card, rows, attrs, exactPrice, rootId: scopeRoot.id });
   // `popularBand: false` leaves the drawn header band out, for a table that has no cell for it (the band would only show its tag).
   if (popularBand) bindPopular(put, { cards, card, rootId: scopeRoot.id, table, packOf });
-  bindMoreRows(put, patches, used, omit, { id, card, pack, cards, flanks, packOf, isCycle });
+  const mocks = [];
+  bindMoreRows(put, patches, used, omit, { id, card, pack, cards, flanks, packOf, isCycle, rootId: scopeRoot.id, mocks });
   bindSpecialImage(patches, { price, card });
 
-  return { tabsHost, card, patches, omit, warnings };
+  return { tabsHost, card, patches, omit, warnings, mocks };
 }
 
 export function stepPriceCard(button, direction) {
@@ -1532,6 +1570,23 @@ export default {
     if (found.skip) return { ok: true, warnings: [] };
     if (!found.card) return { ok: false, reason: found.warnings[0] ?? 'no drawn card matches a package name in this table' };
     return { ok: true, warnings: found.warnings };
+  },
+  // After every element is written: each drawn card beside the loop is rebuilt from the loop card, filled with what it drew.
+  finish(node, det, { root, elements, mapping, newId, warn }) {
+    for (const mock of bound(node, det, root).mocks ?? []) {
+      const at = (figma) => mapping[figma]?.bricksId;
+      if (!at(mock.mold) || !at(mock.card)) continue;
+      const done = rebuildFromMold({
+        elements, moldId: at(mock.mold), mockId: at(mock.card), rowIds: mock.rows.map(at).filter(Boolean), buyId: at(mock.buy), newId,
+        warn: (message) => warn(findById(root, mock.card), `price-table: ${message}`),
+      });
+      if (!done) continue;
+      for (const [key, entry] of Object.entries(mapping)) {
+        if (!done.removed.has(entry?.bricksId)) continue;
+        const next = done.moved.get(entry.bricksId);
+        mapping[key] = next ? { ...entry, bricksId: next } : { skipped: 'rebuilt from the card mold' };
+      }
+    }
   },
   descendants(node, det, ctx) {
     return bound(node, det, ctx?.root ?? node).patches;

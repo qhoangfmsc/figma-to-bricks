@@ -582,6 +582,10 @@ export function buildTemplate(root, { overrides = {}, detections = null, flats =
   if (stage) mapping[root.id] = { skipped: 'popup backdrop' };
   mapNode(contentRoot, null, 0, { isRoot: true });
   copyDrawnSettings(pendingLike, elements, mapping, warn);
+  for (const [id, { det, comp }] of plan) {
+    const node = findNode(root, id);
+    if (node) comp.finish?.(node, det, { root, elements, mapping, newId: brickId, warn });
+  }
   pinEmptyBlocks(elements);
 
   for (const id of Object.keys(nodeOv)) if (!(id in mapping) && !findNode(root, id)) warnings.push({ node: id, name: '?', msg: 'override refers to a node that is not in the tree' });
